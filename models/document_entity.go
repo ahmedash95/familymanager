@@ -25,3 +25,12 @@ type DocumentEntity struct {
 	Tags              []Tag             `json:"tags,omitzero" model:"belongs_to_many,table=document_entity_tag,parent_column=document_entity_id,related_column=tag_id"`
 	Versions          []DocumentVersion `json:"versions,omitzero" model:"has_many,foreign_key=document_entity_id"`
 }
+
+// OmitOCRText keeps list pages small; the full text only belongs on a document's own page.
+func OmitOCRText(entities []DocumentEntity) {
+	for i := range entities {
+		for j := range entities[i].Versions {
+			entities[i].Versions[j].OCRText = nil
+		}
+	}
+}

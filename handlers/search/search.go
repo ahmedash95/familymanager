@@ -109,6 +109,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	models.OmitOCRText(results)
 	return inertia.Render("Search/Index", inertia.Props{
 		"filters":    filters,
 		"results":    results,

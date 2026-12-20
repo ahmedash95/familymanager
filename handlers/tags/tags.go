@@ -103,6 +103,7 @@ func Show(r *web.Request) *web.Response {
 		}
 	}
 
+	models.OmitOCRText(entities)
 	return inertia.Render("Tags/Show", inertia.Props{
 		"tag":      tag,
 		"entities": entities,

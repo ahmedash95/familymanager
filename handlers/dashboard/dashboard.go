@@ -97,6 +97,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	models.OmitOCRText(recentEntities)
 	return inertia.Render("Dashboard/Index", inertia.Props{
 		"profiles":         cards,
 		"expiringVersions": expiringVersions,

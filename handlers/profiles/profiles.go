@@ -127,6 +127,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	models.OmitOCRText(filtered)
 	return inertia.Render("Profiles/Show", inertia.Props{
 		"profile":          profile,
 		"categories":       visibleCats,
