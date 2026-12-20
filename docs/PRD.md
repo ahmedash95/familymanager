@@ -52,6 +52,8 @@ Profile (Member or Asset)
 ### 4. Upload, OCR, Full-Text Search, and Suggestions
 
 - **Upload flows**: Desktop-first drag-and-drop (single or multi-file) onto a profile, category, or existing entity (adding a new version or companion file), plus a Quick Inbox queue for triaging uploads later. Responsive mobile web upload and camera capture remain usable for quick scans or looking up a passport photo on the go.
+- **Scan from the network printer**: **Scan document** on a profile (new document) or a document (new version) scans from one eSCL (AirScan) network scanner, flatbed or feeder. The server talks to the printer; the browser never does. Pages are previewed, can be added, rescanned or removed, and become one searchable PDF. Nothing becomes a document until the user saves the form; unsaved scans are deleted on cancel or after 24 hours. Printer problems (off, busy, empty feeder, jam, lost connection) are explained in a dialog with a retry that keeps the pages already scanned. The printer's address and scan defaults are set in the app; `SCANNER_URL` only provides the first address.
+- **Scan autofill**: The local Ollama model proposes title, description, category, tags, dates and invoice fields for a scan, plus another profile when the document names one. The server only accepts existing profiles, categories and tags, and only dates, amounts and numbers it can find in the scanned text. Filled-in fields are marked, stay editable, and never replace something the user entered. Scanning and saving work without Ollama.
 - **Local background OCR**: Uploaded PDFs and images run through a local background OCR worker supporting multiple configurable languages (such as English, German, and Arabic). The worker generates thumbnails, extracts full text into the search index, and optionally produces a text-layered searchable PDF while preserving the original file unchanged.
 - **Unified search**: One search bar queries OCR text, entity titles, notes, profile names, nested categories, tags, and invoice fields, with fast filters for profile, category subtree, tag, lifecycle status, and date range.
 - **Confirmable filing suggestions**: An optional suggestion step proposes likely profile, category, tags, expiry date, and invoice totals based on OCR text and past patterns. Suggestions always require user confirmation so files are never silently misfiled.
@@ -78,12 +80,13 @@ FamilyManager is built as a single-container-friendly modern monolith using the 
 
 - **Phase 1 (MVP)**: Profiles for family members and assets, shared nested categories with profile-type visibility, versioned document entities, entity- and version-level tags, single-user authentication, desktop and responsive mobile upload, multi-language OCR with SQLite FTS5 search, readable on-disk storage, and Docker Compose deployment.
 - **Phase 1.5 (Life-Admin)**: Expiry dates with homepage/profile urgency widgets and email/webhook reminders, optional invoice fields with status tracking, and ZIP + CSV export by tag or filter.
-- **Phase 2 (Assistive Filing)**: Quick Inbox triage queue, rule-based and optional local LLM metadata suggestions (profile, category, tags, dates, invoice totals), and saved custom tag/filter views.
+- **Phase 2 (Assistive Filing)**: Quick Inbox triage queue, rule-based and optional local LLM metadata suggestions (profile, category, tags, dates, invoice totals) for uploaded files (scans already have them), and saved custom tag/filter views.
 
 ### Out of Scope for v1
 
 - Multi-user accounts and per-document ACLs or visibility rules.
 - Dedicated native iOS or Android applications.
-- Automated IMAP email polling or network-scanner watch folders (can be added later as an optional drop-folder importer).
+- Automated IMAP email polling or watch folders (can be added later as an optional drop-folder importer). Scanning is always started from the app.
+- Printing, automatic printer discovery, more than one printer, and scans started with the printer's own buttons.
 - Bank-account syncing or double-entry accounting.
 - Multi-tenant SaaS hosting for unrelated households.

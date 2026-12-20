@@ -19,6 +19,11 @@ func ProcessVersionOCR(ctx context.Context, versionID int64) error {
 		return fmt.Errorf("load version for ocr: %w", err)
 	}
 
+	// A scan was already read page by page, so there is nothing left to extract.
+	if version.OCRStatus == models.OCRStatusCompleted && version.OCRText != nil {
+		return refreshSearch(ctx, version.DocumentEntityID)
+	}
+
 	fullPath := ResolveDocumentPath(version.StoragePath)
 	text, status, err := extractText(ctx, fullPath, version.MimeType)
 	if err != nil {
@@ -37,12 +42,16 @@ func ProcessVersionOCR(ctx context.Context, versionID int64) error {
 		return fmt.Errorf("save ocr result: %w", err)
 	}
 
-	if err := ReindexEntity(ctx, version.DocumentEntityID); err != nil {
+	return refreshSearch(ctx, version.DocumentEntityID)
+}
+
+func refreshSearch(ctx context.Context, entityID int64) error {
+	if err := ReindexEntity(ctx, entityID); err != nil {
 		return err
 	}
 
 	// Best-effort chunk/embedding refresh; does not fail OCR when Ollama is offline.
-	_, _ = IndexEntityChunks(ctx, version.DocumentEntityID)
+	_, _ = IndexEntityChunks(ctx, entityID)
 	return nil
 }
 
@@ -56,11 +65,6 @@ func extractText(ctx context.Context, fullPath, mimeType string) (string, string
 			data = data[:512*1024]
 		}
 		return string(data), models.OCRStatusCompleted, nil
-	}
-
-	langs := strings.TrimSpace(os.Getenv("OCR_LANGUAGES"))
-	if langs == "" {
-		langs = "eng"
 	}
 
 	if mimeType == "application/pdf" {
@@ -78,7 +82,7 @@ func extractText(ctx context.Context, fullPath, mimeType string) (string, string
 	if strings.HasPrefix(mimeType, "image/") {
 		if bin, err := exec.LookPath("tesseract"); err == nil {
 			var out bytes.Buffer
-			cmd := exec.CommandContext(ctx, bin, fullPath, "stdout", "-l", langs)
+			cmd := exec.CommandContext(ctx, bin, fullPath, "stdout", "-l", ocrLanguages())
 			cmd.Stdout = &out
 			if err := cmd.Run(); err == nil {
 				return out.String(), models.OCRStatusCompleted, nil

@@ -77,6 +77,58 @@ export interface DocumentEntity {
     versions?: DocumentVersion[];
 }
 
+export type ScanSource = 'flatbed' | 'feeder';
+export type ScanColorMode = 'color' | 'grayscale';
+
+export interface PrinterSettings {
+    id: number;
+    url: string;
+    source: ScanSource;
+    color_mode: ScanColorMode;
+    resolution: number;
+}
+
+export interface PrinterCheck {
+    ok: boolean;
+    code?: string;
+    message?: string;
+    model?: string;
+    settings?: PrinterSettings;
+}
+
+export interface ScanProblem {
+    code: string;
+    message: string;
+}
+
+export interface ScanSuggestions {
+    title?: string;
+    description?: string;
+    profile_id?: number;
+    category_id?: number;
+    tag_ids?: number[];
+    label?: string;
+    issued_on?: string;
+    expires_on?: string;
+    invoice_vendor?: string;
+    invoice_number?: string;
+    invoice_date?: string;
+    invoice_due_date?: string;
+    invoice_amount?: string;
+    invoice_currency?: string;
+}
+
+export interface Scan {
+    id: number;
+    status: 'connecting' | 'scanning' | 'review' | 'reading' | 'suggesting' | 'ready' | 'saving';
+    source: ScanSource;
+    progress: string | null;
+    notice: string | null;
+    pages: { id: number; position: number; updated_at: string }[];
+    error: ScanProblem | null;
+    suggestions: ScanSuggestions | null;
+}
+
 export interface SharedPageProps {
     [key: string]: unknown;
     name: string;

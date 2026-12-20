@@ -13,7 +13,10 @@ import (
 	"app/handlers/chat"
 	"app/handlers/dashboard"
 	"app/handlers/entities"
+	"app/handlers/printer"
 	"app/handlers/profiles"
+	"app/handlers/scanpages"
+	"app/handlers/scans"
 	"app/handlers/search"
 	"app/handlers/tags"
 	"app/handlers/versions"
@@ -37,6 +40,20 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Patch("/chat/settings", chat.UpdateSettings).Name("chat.settings")
 		route.Post("/chat/test", chat.TestConnection).Name("chat.test")
 		route.Post("/chat/reindex", chat.Reindex).Name("chat.reindex")
+
+		route.Get("/printer", printer.Edit).Name("printer.edit")
+		route.Patch("/printer", printer.Update).Name("printer.update")
+		route.Get("/printer/status", printer.Show).Name("printer.status")
+		route.Post("/printer/test", printer.Test).Name("printer.test")
+
+		route.Post("/scans", scans.Store).Name("scans.store")
+		route.Get("/scans/{scan}", scans.Show).Name("scans.show")
+		route.Patch("/scans/{scan}", scans.Update).Name("scans.update")
+		route.Delete("/scans/{scan}", scans.Destroy).Name("scans.destroy")
+		route.Get("/scans/{scan}/document", scans.Document).Name("scans.document")
+		route.Post("/scans/{scan}/pages", scanpages.Store).Name("scans.pages.store")
+		route.Get("/scans/{scan}/pages/{scan_page}", scanpages.Show).Name("scans.pages.show")
+		route.Delete("/scans/{scan}/pages/{scan_page}", scanpages.Destroy).Name("scans.pages.destroy")
 
 		route.Post("/profiles", profiles.Store).Name("profiles.store")
 		route.Get("/profiles/{profile}", profiles.Show).Name("profiles.show")

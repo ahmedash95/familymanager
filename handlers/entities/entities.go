@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"errors"
 	"strings"
 
 	"go.laravel.com/inertia"
@@ -24,6 +25,7 @@ type StoreEntityForm struct {
 	SecondaryProfileIDs []int64     `json:"secondary_profile_ids"`
 	TagIDs              []int64     `json:"tag_ids"`
 	File                *web.Upload `json:"file"`
+	ScanID              *int64      `json:"scan_id"`
 	VersionLabel        *string     `json:"version_label"`
 	VersionStatus       string      `json:"version_status"`
 	IsCompanion         bool        `json:"is_companion"`
@@ -118,6 +120,14 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	file, err := actions.ReceiveFile(r, form.File, form.ScanID)
+	if errors.Is(err, actions.ErrScanNotReady) {
+		return web.Invalid("scan_id", "This scan is no longer available. Please scan the document again.")
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	entity := models.DocumentEntity{
 		PrimaryProfileID: form.PrimaryProfileID,
 		CategoryID:       form.CategoryID,
@@ -126,6 +136,16 @@ func Store(r *web.Request) *web.Response {
 		Description:      trimPtr(form.Description),
 		IsPinned:         form.IsPinned,
 	}
+	saved := false
+	defer func() {
+		if saved || !file.IsScan() {
+			return
+		}
+		file.Release(r)
+		if entity.ID != 0 {
+			_ = model.Delete(r, &entity)
+		}
+	}()
 	if err := model.Create(r, &entity); err != nil {
 		return web.Fail(err)
 	}
@@ -143,20 +163,14 @@ func Store(r *web.Request) *web.Response {
 		}
 	}
 
-	if form.File != nil {
-		relPath, err := actions.BuildStorageRelPath(r, &entity, form.File.Name)
+	if file != nil {
+		relPath, err := actions.BuildStorageRelPath(r, &entity, file.Name)
 		if err != nil {
 			return web.Fail(err)
 		}
-
-		src, err := form.File.Open()
+		size, err := file.SaveTo(relPath)
 		if err != nil {
 			return web.Fail(err)
-		}
-		size, saveErr := actions.SaveUploadedReader(relPath, src)
-		_ = src.Close()
-		if saveErr != nil {
-			return web.Fail(saveErr)
 		}
 
 		status := strings.TrimSpace(form.VersionStatus)
@@ -169,14 +183,15 @@ func Store(r *web.Request) *web.Response {
 			Label:            trimPtr(form.VersionLabel),
 			Status:           status,
 			IsCompanion:      form.IsCompanion,
-			OriginalFilename: form.File.Name,
+			OriginalFilename: file.Name,
 			StoragePath:      relPath,
-			MimeType:         form.File.ContentType(),
+			MimeType:         file.MimeType,
 			FileSize:         size,
 			IssuedOn:         trimPtr(form.IssuedOn),
 			ExpiresOn:        trimPtr(form.ExpiresOn),
 			Notes:            trimPtr(form.VersionNotes),
-			OCRStatus:        models.OCRStatusPending,
+			OCRStatus:        file.OCRStatus(),
+			OCRText:          file.OCRText,
 			InvoiceVendor:    trimPtr(form.InvoiceVendor),
 			InvoiceNumber:    trimPtr(form.InvoiceNumber),
 			InvoiceDate:      trimPtr(form.InvoiceDate),
@@ -188,6 +203,10 @@ func Store(r *web.Request) *web.Response {
 		if err := model.Create(r, &version); err != nil {
 			_ = actions.DeleteDocumentFile(relPath)
 			return web.Fail(err)
+		}
+		saved = true
+		if err := file.Done(r); err != nil {
+			r.Report(err)
 		}
 
 		if _, err := queue.Dispatch(r, jobs.ProcessDocumentOCR{VersionID: version.ID}); err != nil {

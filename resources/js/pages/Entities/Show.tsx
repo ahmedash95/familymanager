@@ -9,17 +9,69 @@ import {
     Pin,
     Plus,
     Receipt,
+    ScanLine,
     Trash2,
     Upload,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { ScanAttachment } from '@/components/scan/ScanAttachment';
+import { ScanDialog } from '@/components/scan/ScanDialog';
+import { useScanAutofill } from '@/components/scan/useScanAutofill';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { AppLayout } from '@/layouts/AppLayout';
-import { formatBytes, type Category, type DocumentEntity, type DocumentVersion, type Profile, type Tag } from '@/types';
+import {
+    formatBytes,
+    type Category,
+    type DocumentEntity,
+    type DocumentVersion,
+    type Profile,
+    type Scan,
+    type Tag,
+} from '@/types';
+
+type NewVersion = {
+    file: File | null;
+    scan_id: number | null;
+    label: string;
+    status: string;
+    is_companion: boolean;
+    supersede_previous: boolean;
+    issued_on: string;
+    expires_on: string;
+    notes: string;
+    tag_ids: number[];
+    invoice_vendor: string;
+    invoice_number: string;
+    invoice_date: string;
+    invoice_due_date: string;
+    invoice_amount: string;
+    invoice_currency: string;
+    invoice_status: string;
+};
+
+const EMPTY_VERSION: NewVersion = {
+    file: null,
+    scan_id: null,
+    label: '',
+    status: 'current',
+    is_companion: false,
+    supersede_previous: true,
+    issued_on: '',
+    expires_on: '',
+    notes: '',
+    tag_ids: [],
+    invoice_vendor: '',
+    invoice_number: '',
+    invoice_date: '',
+    invoice_due_date: '',
+    invoice_amount: '',
+    invoice_currency: 'EUR',
+    invoice_status: '',
+};
 
 interface EntityShowProps {
     entity: DocumentEntity;
@@ -47,41 +99,9 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
     const [selectedVersionId, setSelectedVersionId] = useState<number | null>(defaultVersion?.id ?? null);
     const activeVersion = versions.find((v) => v.id === selectedVersionId) || defaultVersion;
 
-    const uploadForm = useForm<{
-        file: File | null;
-        label: string;
-        status: string;
-        is_companion: boolean;
-        supersede_previous: boolean;
-        issued_on: string;
-        expires_on: string;
-        notes: string;
-        tag_ids: number[];
-        invoice_vendor: string;
-        invoice_number: string;
-        invoice_date: string;
-        invoice_due_date: string;
-        invoice_amount: string;
-        invoice_currency: string;
-        invoice_status: string;
-    }>({
-        file: null,
-        label: '',
-        status: 'current',
-        is_companion: false,
-        supersede_previous: true,
-        issued_on: '',
-        expires_on: '',
-        notes: '',
-        tag_ids: [],
-        invoice_vendor: '',
-        invoice_number: '',
-        invoice_date: '',
-        invoice_due_date: '',
-        invoice_amount: '',
-        invoice_currency: 'EUR',
-        invoice_status: '',
-    });
+    const uploadForm = useForm<NewVersion>(EMPTY_VERSION);
+    const auto = useScanAutofill(EMPTY_VERSION);
+    const [showScan, setShowScan] = useState(false);
 
     const editForm = useForm<{
         primary_profile_id: number;
@@ -105,12 +125,49 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
         return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
     }
 
+    function editVersion<K extends keyof NewVersion>(field: K, value: NewVersion[K]) {
+        auto.touch(field);
+        uploadForm.setData((data) => ({ ...data, [field]: value }));
+    }
+
+    function closeUpload() {
+        if (!auto.scan) {
+            setShowUpload(false);
+        } else if (auto.discard()) {
+            uploadForm.reset();
+            setShowUpload(false);
+        }
+    }
+
+    function fillFromScan(scan: Scan) {
+        const s = scan.suggestions ?? {};
+        const data = auto.attach(scan, uploadForm.data, {
+            label: s.label,
+            issued_on: s.issued_on,
+            expires_on: s.expires_on,
+            tag_ids: s.tag_ids,
+            invoice_vendor: s.invoice_vendor,
+            invoice_number: s.invoice_number,
+            invoice_date: s.invoice_date,
+            invoice_due_date: s.invoice_due_date,
+            invoice_amount: s.invoice_amount,
+            invoice_currency: s.invoice_currency,
+        });
+        uploadForm.setData({ ...data, file: null, scan_id: scan.id });
+        if (s.invoice_vendor || s.invoice_number || s.invoice_amount || s.invoice_date || s.invoice_due_date) {
+            setShowUploadInvoice(true);
+        }
+        setShowScan(false);
+        setShowUpload(true);
+    }
+
     function submitUpload(e: FormEvent) {
         e.preventDefault();
         uploadForm.post(`/documents/${entity.id}/versions`, {
             forceFormData: true,
             onSuccess: () => {
                 setShowUpload(false);
+                auto.detach();
                 uploadForm.reset();
             },
         });
@@ -183,6 +240,11 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                             <Plus className="h-4 w-4" />
                             <span className="sm:hidden">Upload</span>
                             <span className="hidden sm:inline">Upload Version / Photo</span>
+                        </Button>
+                        <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => setShowScan(true)}>
+                            <ScanLine className="h-4 w-4" />
+                            <span className="sm:hidden">Scan</span>
+                            <span className="hidden sm:inline">Scan document</span>
                         </Button>
                         <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => setShowEdit(true)}>
                             <Edit3 className="h-4 w-4" />
@@ -479,45 +541,61 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
 
             <Dialog
                 open={showUpload}
-                onClose={() => setShowUpload(false)}
+                onClose={closeUpload}
                 title="Upload New Version or Companion File"
                 description="Add a renewal scan, archived version, or companion file (such as a biometric passport photo)."
                 className="max-w-xl"
             >
                 <form onSubmit={submitUpload} className="space-y-4">
                     <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
-                        <Label htmlFor="ver-file" className="mb-1.5 flex items-center gap-1.5">
-                            <Upload className="h-3.5 w-3.5 text-slate-500" />
-                            Choose File
-                        </Label>
-                        <input
-                            id="ver-file"
-                            type="file"
-                            required
-                            onChange={(e) => uploadForm.setData('file', e.target.files?.[0] || null)}
-                            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white sm:file:py-1.5"
-                        />
-                        {uploadForm.errors.file && (
-                            <p className="mt-1 text-xs text-red-600">{uploadForm.errors.file}</p>
+                        {auto.scan ? (
+                            <ScanAttachment
+                                scan={auto.scan}
+                                filled={auto.hasFilled}
+                                error={uploadForm.errors.scan_id}
+                            />
+                        ) : (
+                            <>
+                                <Label htmlFor="ver-file" className="mb-1.5 flex items-center gap-1.5">
+                                    <Upload className="h-3.5 w-3.5 text-slate-500" />
+                                    Choose File
+                                </Label>
+                                <input
+                                    id="ver-file"
+                                    type="file"
+                                    required
+                                    onChange={(e) => editVersion('file', e.target.files?.[0] || null)}
+                                    className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white sm:file:py-1.5"
+                                />
+                                {uploadForm.errors.file && (
+                                    <p className="mt-1 text-xs text-red-600">{uploadForm.errors.file}</p>
+                                )}
+                            </>
                         )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                            <Label htmlFor="ver-label">Label</Label>
+                            <Label htmlFor="ver-label" autofilled={auto.isFilled('label')}>
+                                Label
+                            </Label>
                             <Input
                                 id="ver-label"
+                                className={auto.mark('label')}
                                 value={uploadForm.data.label}
-                                onChange={(e) => uploadForm.setData('label', e.target.value)}
+                                onChange={(e) => editVersion('label', e.target.value)}
                                 placeholder="e.g. 2027 Renewal, Passport Photo"
                             />
                         </div>
                         <div className="space-y-1">
-                            <Label htmlFor="ver-status">Lifecycle Status</Label>
+                            <Label htmlFor="ver-status" autofilled={auto.isFilled('status')}>
+                                Lifecycle Status
+                            </Label>
                             <Select
                                 id="ver-status"
+                                className={auto.mark('status')}
                                 value={uploadForm.data.status}
-                                onChange={(e) => uploadForm.setData('status', e.target.value)}
+                                onChange={(e) => editVersion('status', e.target.value)}
                             >
                                 <option value="current">Current</option>
                                 <option value="expired">Expired</option>
@@ -532,7 +610,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                             <input
                                 type="checkbox"
                                 checked={uploadForm.data.is_companion}
-                                onChange={(e) => uploadForm.setData('is_companion', e.target.checked)}
+                                onChange={(e) => editVersion('is_companion', e.target.checked)}
                                 className="rounded border-slate-300"
                             />
                             Companion attachment (e.g., passport photo)
@@ -542,7 +620,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                 <input
                                     type="checkbox"
                                     checked={uploadForm.data.supersede_previous}
-                                    onChange={(e) => uploadForm.setData('supersede_previous', e.target.checked)}
+                                    onChange={(e) => editVersion('supersede_previous', e.target.checked)}
                                     className="rounded border-slate-300"
                                 />
                                 Mark previous current version as Superseded
@@ -552,28 +630,34 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
 
                     <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                            <Label htmlFor="ver-issued">Issued On</Label>
+                            <Label htmlFor="ver-issued" autofilled={auto.isFilled('issued_on')}>
+                                Issued On
+                            </Label>
                             <Input
                                 id="ver-issued"
                                 type="date"
+                                className={auto.mark('issued_on')}
                                 value={uploadForm.data.issued_on}
-                                onChange={(e) => uploadForm.setData('issued_on', e.target.value)}
+                                onChange={(e) => editVersion('issued_on', e.target.value)}
                             />
                         </div>
                         <div className="space-y-1">
-                            <Label htmlFor="ver-expires">Expires On</Label>
+                            <Label htmlFor="ver-expires" autofilled={auto.isFilled('expires_on')}>
+                                Expires On
+                            </Label>
                             <Input
                                 id="ver-expires"
                                 type="date"
+                                className={auto.mark('expires_on')}
                                 value={uploadForm.data.expires_on}
-                                onChange={(e) => uploadForm.setData('expires_on', e.target.value)}
+                                onChange={(e) => editVersion('expires_on', e.target.value)}
                             />
                         </div>
                     </div>
 
                     {allTags.length > 0 && (
                         <div className="space-y-1.5">
-                            <Label>Version-specific tags (optional)</Label>
+                            <Label autofilled={auto.isFilled('tag_ids')}>Version-specific tags (optional)</Label>
                             <div className="flex flex-wrap gap-1.5">
                                 {allTags.map((t) => {
                                     const selected = uploadForm.data.tag_ids.includes(t.id);
@@ -582,7 +666,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                             key={t.id}
                                             type="button"
                                             onClick={() =>
-                                                uploadForm.setData('tag_ids', toggleId(uploadForm.data.tag_ids, t.id))
+                                                editVersion('tag_ids', toggleId(uploadForm.data.tag_ids, t.id))
                                             }
                                             className={`rounded-full px-3 py-1.5 text-xs font-medium sm:px-2.5 sm:py-0.5 ${
                                                 selected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'
@@ -597,11 +681,14 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                     )}
 
                     <div className="space-y-1">
-                        <Label htmlFor="ver-notes">Notes</Label>
+                        <Label htmlFor="ver-notes" autofilled={auto.isFilled('notes')}>
+                            Notes
+                        </Label>
                         <Textarea
                             id="ver-notes"
+                            className={auto.mark('notes')}
                             value={uploadForm.data.notes}
-                            onChange={(e) => uploadForm.setData('notes', e.target.value)}
+                            onChange={(e) => editVersion('notes', e.target.value)}
                         />
                     </div>
 
@@ -616,32 +703,82 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                         {showUploadInvoice && (
                             <div className="mt-3 grid grid-cols-2 gap-3">
                                 <div className="space-y-1">
-                                    <Label>Vendor</Label>
+                                    <Label htmlFor="ver-inv-vendor" autofilled={auto.isFilled('invoice_vendor')}>
+                                        Vendor
+                                    </Label>
                                     <Input
+                                        id="ver-inv-vendor"
+                                        className={auto.mark('invoice_vendor')}
                                         value={uploadForm.data.invoice_vendor}
-                                        onChange={(e) => uploadForm.setData('invoice_vendor', e.target.value)}
+                                        onChange={(e) => editVersion('invoice_vendor', e.target.value)}
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label>Amount</Label>
+                                    <Label htmlFor="ver-inv-number" autofilled={auto.isFilled('invoice_number')}>
+                                        Invoice #
+                                    </Label>
                                     <Input
+                                        id="ver-inv-number"
+                                        className={auto.mark('invoice_number')}
+                                        value={uploadForm.data.invoice_number}
+                                        onChange={(e) => editVersion('invoice_number', e.target.value)}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="ver-inv-amount" autofilled={auto.isFilled('invoice_amount')}>
+                                        Amount
+                                    </Label>
+                                    <Input
+                                        id="ver-inv-amount"
+                                        className={auto.mark('invoice_amount')}
                                         value={uploadForm.data.invoice_amount}
-                                        onChange={(e) => uploadForm.setData('invoice_amount', e.target.value)}
+                                        onChange={(e) => editVersion('invoice_amount', e.target.value)}
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label>Due Date</Label>
+                                    <Label htmlFor="ver-inv-currency" autofilled={auto.isFilled('invoice_currency')}>
+                                        Currency
+                                    </Label>
                                     <Input
-                                        type="date"
-                                        value={uploadForm.data.invoice_due_date}
-                                        onChange={(e) => uploadForm.setData('invoice_due_date', e.target.value)}
+                                        id="ver-inv-currency"
+                                        className={auto.mark('invoice_currency')}
+                                        value={uploadForm.data.invoice_currency}
+                                        onChange={(e) => editVersion('invoice_currency', e.target.value)}
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label>Status</Label>
+                                    <Label htmlFor="ver-inv-date" autofilled={auto.isFilled('invoice_date')}>
+                                        Invoice Date
+                                    </Label>
+                                    <Input
+                                        id="ver-inv-date"
+                                        type="date"
+                                        className={auto.mark('invoice_date')}
+                                        value={uploadForm.data.invoice_date}
+                                        onChange={(e) => editVersion('invoice_date', e.target.value)}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="ver-inv-due_date" autofilled={auto.isFilled('invoice_due_date')}>
+                                        Due Date
+                                    </Label>
+                                    <Input
+                                        id="ver-inv-due_date"
+                                        type="date"
+                                        className={auto.mark('invoice_due_date')}
+                                        value={uploadForm.data.invoice_due_date}
+                                        onChange={(e) => editVersion('invoice_due_date', e.target.value)}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="ver-inv-status" autofilled={auto.isFilled('invoice_status')}>
+                                        Status
+                                    </Label>
                                     <Select
+                                        id="ver-inv-status"
+                                        className={auto.mark('invoice_status')}
                                         value={uploadForm.data.invoice_status}
-                                        onChange={(e) => uploadForm.setData('invoice_status', e.target.value)}
+                                        onChange={(e) => editVersion('invoice_status', e.target.value)}
                                     >
                                         <option value="">None</option>
                                         <option value="unpaid">Unpaid</option>
@@ -654,7 +791,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                     </div>
 
                     <div className="flex justify-end gap-2 pt-2">
-                        <Button type="button" variant="outline" onClick={() => setShowUpload(false)}>
+                        <Button type="button" variant="outline" onClick={closeUpload}>
                             Cancel
                         </Button>
                         <Button type="submit" variant="primary" disabled={uploadForm.processing}>
@@ -663,6 +800,18 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                     </div>
                 </form>
             </Dialog>
+
+            {showScan && (
+                <ScanDialog
+                    entityId={entity.id}
+                    onReady={fillFromScan}
+                    onClose={() => setShowScan(false)}
+                    onUploadInstead={() => {
+                        setShowScan(false);
+                        setShowUpload(true);
+                    }}
+                />
+            )}
 
             <Dialog
                 open={showEdit}

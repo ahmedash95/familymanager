@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"time"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -10,6 +12,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
@@ -46,8 +49,16 @@ func Options() laravel.Options {
 		Schema:     schema.Dumps,
 		Seeders:    seeders.All,
 
-		Commands:  commands.All,
-		Schedule:  commands.Schedule,
+		Commands: commands.All,
+		Schedule: commands.Schedule,
+		// A tick needs no scheduler container, and the server owns the scans.
+		Ticks: []laravel.Tick{{
+			Name:        "prune-scans",
+			Every:       time.Hour,
+			Immediately: true,
+			When:        func(host laravel.Host) bool { return host.IsServer() },
+			Run:         actions.PruneScans,
+		}},
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 

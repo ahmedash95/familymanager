@@ -1,14 +1,51 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { Calendar, FileText, Folder, Image as ImageIcon, Pin, Plus, Receipt, Trash2, Upload } from 'lucide-react';
+import {
+    Calendar,
+    FileText,
+    Folder,
+    Image as ImageIcon,
+    Pin,
+    Plus,
+    Receipt,
+    ScanLine,
+    Trash2,
+    Upload,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { ScanAttachment } from '@/components/scan/ScanAttachment';
+import { ScanDialog } from '@/components/scan/ScanDialog';
+import { useScanAutofill } from '@/components/scan/useScanAutofill';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { AppLayout } from '@/layouts/AppLayout';
-import type { Category, DocumentEntity, Profile, Tag } from '@/types';
+import type { Category, DocumentEntity, Profile, Scan, Tag } from '@/types';
+
+type NewDocument = {
+    primary_profile_id: number;
+    category_id: string;
+    title: string;
+    description: string;
+    is_pinned: boolean;
+    secondary_profile_ids: number[];
+    tag_ids: number[];
+    file: File | null;
+    scan_id: number | null;
+    version_label: string;
+    version_status: string;
+    issued_on: string;
+    expires_on: string;
+    invoice_vendor: string;
+    invoice_number: string;
+    invoice_date: string;
+    invoice_due_date: string;
+    invoice_amount: string;
+    invoice_currency: string;
+    invoice_status: string;
+};
 
 interface ProfileShowProps {
     profile: Profile;
@@ -34,27 +71,7 @@ export default function ProfileShow({
     const [showNewDoc, setShowNewDoc] = useState(false);
     const [showInvoiceFields, setShowInvoiceFields] = useState(false);
 
-    const form = useForm<{
-        primary_profile_id: number;
-        category_id: string;
-        title: string;
-        description: string;
-        is_pinned: boolean;
-        secondary_profile_ids: number[];
-        tag_ids: number[];
-        file: File | null;
-        version_label: string;
-        version_status: string;
-        issued_on: string;
-        expires_on: string;
-        invoice_vendor: string;
-        invoice_number: string;
-        invoice_date: string;
-        invoice_due_date: string;
-        invoice_amount: string;
-        invoice_currency: string;
-        invoice_status: string;
-    }>({
+    const initial: NewDocument = {
         primary_profile_id: profile.id,
         category_id: activeCategoryId ? String(activeCategoryId) : '',
         title: '',
@@ -63,6 +80,7 @@ export default function ProfileShow({
         secondary_profile_ids: [],
         tag_ids: [],
         file: null,
+        scan_id: null,
         version_label: '',
         version_status: 'current',
         issued_on: '',
@@ -74,7 +92,10 @@ export default function ProfileShow({
         invoice_amount: '',
         invoice_currency: 'EUR',
         invoice_status: '',
-    });
+    };
+    const form = useForm<NewDocument>(initial);
+    const auto = useScanAutofill(initial);
+    const [showScan, setShowScan] = useState(false);
 
     const childrenByParent = new Map<number | null, Category[]>();
     for (const c of categories) {
@@ -130,12 +151,63 @@ export default function ProfileShow({
         return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
     }
 
+    function edit<K extends keyof NewDocument>(field: K, value: NewDocument[K]) {
+        auto.touch(field);
+        form.setData((data) => ({ ...data, [field]: value }));
+    }
+
+    function openNewDocument() {
+        form.setData('primary_profile_id', profile.id);
+        form.setData('category_id', activeCategoryId ? String(activeCategoryId) : '');
+        setShowNewDoc(true);
+    }
+
+    function closeNewDocument() {
+        if (!auto.scan) {
+            setShowNewDoc(false);
+        } else if (auto.discard()) {
+            form.reset();
+            setShowNewDoc(false);
+        }
+    }
+
+    function fillFromScan(scan: Scan) {
+        const s = scan.suggestions ?? {};
+        const data = auto.attach(
+            scan,
+            { ...form.data, primary_profile_id: profile.id, category_id: initial.category_id },
+            {
+                title: s.title,
+                description: s.description,
+                category_id: categories.some((c) => c.id === s.category_id) ? String(s.category_id) : undefined,
+                tag_ids: s.tag_ids,
+                issued_on: s.issued_on,
+                expires_on: s.expires_on,
+                invoice_vendor: s.invoice_vendor,
+                invoice_number: s.invoice_number,
+                invoice_date: s.invoice_date,
+                invoice_due_date: s.invoice_due_date,
+                invoice_amount: s.invoice_amount,
+                invoice_currency: s.invoice_currency,
+            },
+        );
+        form.setData({ ...data, file: null, scan_id: scan.id });
+        if (s.invoice_vendor || s.invoice_number || s.invoice_amount || s.invoice_date || s.invoice_due_date) {
+            setShowInvoiceFields(true);
+        }
+        setShowScan(false);
+        setShowNewDoc(true);
+    }
+
+    const suggestedProfile = allProfiles.find((p) => p.id === auto.scan?.suggestions?.profile_id);
+
     function submitDocument(e: FormEvent) {
         e.preventDefault();
         form.post('/documents', {
             forceFormData: true,
             onSuccess: () => {
                 setShowNewDoc(false);
+                auto.detach();
                 form.reset();
             },
         });
@@ -163,17 +235,14 @@ export default function ProfileShow({
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <Button
-                            variant="primary"
-                            className="flex-1 sm:flex-none"
-                            onClick={() => {
-                                form.setData('primary_profile_id', profile.id);
-                                form.setData('category_id', activeCategoryId ? String(activeCategoryId) : '');
-                                setShowNewDoc(true);
-                            }}
-                        >
+                        <Button variant="primary" className="flex-1 sm:flex-none" onClick={openNewDocument}>
                             <Plus className="h-4 w-4" />
                             Add Document
+                        </Button>
+                        <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => setShowScan(true)}>
+                            <ScanLine className="h-4 w-4" />
+                            <span className="sm:hidden">Scan</span>
+                            <span className="hidden sm:inline">Scan document</span>
                         </Button>
                         <Button
                             variant="outline"
@@ -413,18 +482,48 @@ export default function ProfileShow({
 
             <Dialog
                 open={showNewDoc}
-                onClose={() => setShowNewDoc(false)}
+                onClose={closeNewDocument}
                 title={`Add Document to ${profile.name}`}
                 description="Create a logical document entity (e.g. Passport, Insurance Policy) and upload its first file."
                 className="max-w-xl"
             >
                 <form onSubmit={submitDocument} className="space-y-4">
+                    {suggestedProfile && suggestedProfile.id !== profile.id && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-slate-700">
+                            {form.data.primary_profile_id === suggestedProfile.id ? (
+                                <>
+                                    <span>This document will be filed under {suggestedProfile.name}.</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => edit('primary_profile_id', profile.id)}
+                                        className="font-medium text-blue-600 hover:underline"
+                                    >
+                                        Keep it under {profile.name}
+                                    </button>
+                                </>
+                            ) : (
+                                <>
+                                    <span>This document mentions {suggestedProfile.name}.</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => edit('primary_profile_id', suggestedProfile.id)}
+                                        className="font-medium text-blue-600 hover:underline"
+                                    >
+                                        File it under {suggestedProfile.name} instead
+                                    </button>
+                                </>
+                            )}
+                        </div>
+                    )}
                     <div className="space-y-1">
-                        <Label htmlFor="doc-title">Document Entity Name</Label>
+                        <Label htmlFor="doc-title" autofilled={auto.isFilled('title')}>
+                            Document Entity Name
+                        </Label>
                         <Input
                             id="doc-title"
+                            className={auto.mark('title')}
                             value={form.data.title}
-                            onChange={(e) => form.setData('title', e.target.value)}
+                            onChange={(e) => edit('title', e.target.value)}
                             placeholder="e.g. Ahmed's Passport, Dental Invoice 2026"
                             required
                         />
@@ -433,11 +532,14 @@ export default function ProfileShow({
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="space-y-1">
-                            <Label htmlFor="doc-cat">Category</Label>
+                            <Label htmlFor="doc-cat" autofilled={auto.isFilled('category_id')}>
+                                Category
+                            </Label>
                             <Select
                                 id="doc-cat"
+                                className={auto.mark('category_id')}
                                 value={form.data.category_id}
-                                onChange={(e) => form.setData('category_id', e.target.value)}
+                                onChange={(e) => edit('category_id', e.target.value)}
                             >
                                 <option value="">Uncategorized</option>
                                 {categories.map((c) => (
@@ -454,7 +556,7 @@ export default function ProfileShow({
                                 <input
                                     type="checkbox"
                                     checked={form.data.is_pinned}
-                                    onChange={(e) => form.setData('is_pinned', e.target.checked)}
+                                    onChange={(e) => edit('is_pinned', e.target.checked)}
                                     className="rounded border-slate-300"
                                 />
                                 Pin to top of {profile.name}&rsquo;s profile
@@ -463,52 +565,70 @@ export default function ProfileShow({
                     </div>
 
                     <div className="space-y-1">
-                        <Label htmlFor="doc-desc">Description (optional)</Label>
+                        <Label htmlFor="doc-desc" autofilled={auto.isFilled('description')}>
+                            Description (optional)
+                        </Label>
                         <Textarea
                             id="doc-desc"
+                            className={auto.mark('description')}
                             value={form.data.description}
-                            onChange={(e) => form.setData('description', e.target.value)}
+                            onChange={(e) => edit('description', e.target.value)}
                             placeholder="Notes about this record..."
                         />
                     </div>
 
                     <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
-                        <Label htmlFor="doc-file" className="mb-1.5 flex items-center gap-1.5">
-                            <Upload className="h-3.5 w-3.5 text-slate-500" />
-                            Initial File (PDF, PNG, JPG, TXT)
-                        </Label>
-                        <input
-                            id="doc-file"
-                            type="file"
-                            onChange={(e) => form.setData('file', e.target.files?.[0] || null)}
-                            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white hover:file:bg-slate-800 sm:file:py-1.5"
-                        />
+                        {auto.scan ? (
+                            <ScanAttachment scan={auto.scan} filled={auto.hasFilled} error={form.errors.scan_id} />
+                        ) : (
+                            <>
+                                <Label htmlFor="doc-file" className="mb-1.5 flex items-center gap-1.5">
+                                    <Upload className="h-3.5 w-3.5 text-slate-500" />
+                                    Initial File (PDF, PNG, JPG, TXT)
+                                </Label>
+                                <input
+                                    id="doc-file"
+                                    type="file"
+                                    onChange={(e) => edit('file', e.target.files?.[0] || null)}
+                                    className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white hover:file:bg-slate-800 sm:file:py-1.5"
+                                />
+                            </>
+                        )}
                         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-2">
                             <div>
-                                <Label htmlFor="doc-vlabel">Version Label</Label>
+                                <Label htmlFor="doc-vlabel" autofilled={auto.isFilled('version_label')}>
+                                    Version Label
+                                </Label>
                                 <Input
                                     id="doc-vlabel"
+                                    className={auto.mark('version_label')}
                                     value={form.data.version_label}
-                                    onChange={(e) => form.setData('version_label', e.target.value)}
+                                    onChange={(e) => edit('version_label', e.target.value)}
                                     placeholder="e.g. 2026 Renewal"
                                 />
                             </div>
                             <div>
-                                <Label htmlFor="doc-issued">Issued On</Label>
+                                <Label htmlFor="doc-issued" autofilled={auto.isFilled('issued_on')}>
+                                    Issued On
+                                </Label>
                                 <Input
                                     id="doc-issued"
                                     type="date"
+                                    className={auto.mark('issued_on')}
                                     value={form.data.issued_on}
-                                    onChange={(e) => form.setData('issued_on', e.target.value)}
+                                    onChange={(e) => edit('issued_on', e.target.value)}
                                 />
                             </div>
                             <div>
-                                <Label htmlFor="doc-expires">Expires On</Label>
+                                <Label htmlFor="doc-expires" autofilled={auto.isFilled('expires_on')}>
+                                    Expires On
+                                </Label>
                                 <Input
                                     id="doc-expires"
                                     type="date"
+                                    className={auto.mark('expires_on')}
                                     value={form.data.expires_on}
-                                    onChange={(e) => form.setData('expires_on', e.target.value)}
+                                    onChange={(e) => edit('expires_on', e.target.value)}
                                 />
                             </div>
                         </div>
@@ -516,7 +636,7 @@ export default function ProfileShow({
 
                     {allTags.length > 0 && (
                         <div className="space-y-1.5">
-                            <Label>Tags (links across multiple pages)</Label>
+                            <Label autofilled={auto.isFilled('tag_ids')}>Tags (links across multiple pages)</Label>
                             <div className="flex flex-wrap gap-1.5">
                                 {allTags.map((t) => {
                                     const selected = form.data.tag_ids.includes(t.id);
@@ -524,7 +644,7 @@ export default function ProfileShow({
                                         <button
                                             key={t.id}
                                             type="button"
-                                            onClick={() => form.setData('tag_ids', toggleId(form.data.tag_ids, t.id))}
+                                            onClick={() => edit('tag_ids', toggleId(form.data.tag_ids, t.id))}
                                             className={`rounded-full px-3 py-1.5 text-xs font-medium sm:px-2.5 sm:py-0.5 ${
                                                 selected
                                                     ? 'bg-blue-600 text-white'
@@ -550,7 +670,7 @@ export default function ProfileShow({
                                             key={p.id}
                                             type="button"
                                             onClick={() =>
-                                                form.setData(
+                                                edit(
                                                     'secondary_profile_ids',
                                                     toggleId(form.data.secondary_profile_ids, p.id),
                                                 )
@@ -582,36 +702,48 @@ export default function ProfileShow({
                         {showInvoiceFields && (
                             <div className="mt-3 grid grid-cols-2 gap-3">
                                 <div className="space-y-1">
-                                    <Label htmlFor="inv-vendor">Vendor / Issuer</Label>
+                                    <Label htmlFor="inv-vendor" autofilled={auto.isFilled('invoice_vendor')}>
+                                        Vendor / Issuer
+                                    </Label>
                                     <Input
                                         id="inv-vendor"
+                                        className={auto.mark('invoice_vendor')}
                                         value={form.data.invoice_vendor}
-                                        onChange={(e) => form.setData('invoice_vendor', e.target.value)}
+                                        onChange={(e) => edit('invoice_vendor', e.target.value)}
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label htmlFor="inv-number">Invoice #</Label>
+                                    <Label htmlFor="inv-number" autofilled={auto.isFilled('invoice_number')}>
+                                        Invoice #
+                                    </Label>
                                     <Input
                                         id="inv-number"
+                                        className={auto.mark('invoice_number')}
                                         value={form.data.invoice_number}
-                                        onChange={(e) => form.setData('invoice_number', e.target.value)}
+                                        onChange={(e) => edit('invoice_number', e.target.value)}
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label htmlFor="inv-amount">Amount</Label>
+                                    <Label htmlFor="inv-amount" autofilled={auto.isFilled('invoice_amount')}>
+                                        Amount
+                                    </Label>
                                     <Input
                                         id="inv-amount"
                                         placeholder="185.00"
+                                        className={auto.mark('invoice_amount')}
                                         value={form.data.invoice_amount}
-                                        onChange={(e) => form.setData('invoice_amount', e.target.value)}
+                                        onChange={(e) => edit('invoice_amount', e.target.value)}
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label htmlFor="inv-status">Payment Status</Label>
+                                    <Label htmlFor="inv-status" autofilled={auto.isFilled('invoice_status')}>
+                                        Payment Status
+                                    </Label>
                                     <Select
                                         id="inv-status"
+                                        className={auto.mark('invoice_status')}
                                         value={form.data.invoice_status}
-                                        onChange={(e) => form.setData('invoice_status', e.target.value)}
+                                        onChange={(e) => edit('invoice_status', e.target.value)}
                                     >
                                         <option value="">None</option>
                                         <option value="unpaid">Unpaid</option>
@@ -620,20 +752,38 @@ export default function ProfileShow({
                                     </Select>
                                 </div>
                                 <div className="space-y-1">
-                                    <Label htmlFor="inv-due">Due Date</Label>
+                                    <Label htmlFor="inv-date" autofilled={auto.isFilled('invoice_date')}>
+                                        Invoice Date
+                                    </Label>
                                     <Input
-                                        id="inv-due"
+                                        id="inv-date"
                                         type="date"
-                                        value={form.data.invoice_due_date}
-                                        onChange={(e) => form.setData('invoice_due_date', e.target.value)}
+                                        className={auto.mark('invoice_date')}
+                                        value={form.data.invoice_date}
+                                        onChange={(e) => edit('invoice_date', e.target.value)}
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label htmlFor="inv-currency">Currency</Label>
+                                    <Label htmlFor="inv-due" autofilled={auto.isFilled('invoice_due_date')}>
+                                        Due Date
+                                    </Label>
+                                    <Input
+                                        id="inv-due"
+                                        type="date"
+                                        className={auto.mark('invoice_due_date')}
+                                        value={form.data.invoice_due_date}
+                                        onChange={(e) => edit('invoice_due_date', e.target.value)}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="inv-currency" autofilled={auto.isFilled('invoice_currency')}>
+                                        Currency
+                                    </Label>
                                     <Input
                                         id="inv-currency"
+                                        className={auto.mark('invoice_currency')}
                                         value={form.data.invoice_currency}
-                                        onChange={(e) => form.setData('invoice_currency', e.target.value)}
+                                        onChange={(e) => edit('invoice_currency', e.target.value)}
                                     />
                                 </div>
                             </div>
@@ -641,7 +791,7 @@ export default function ProfileShow({
                     </div>
 
                     <div className="flex justify-end gap-2 pt-2">
-                        <Button type="button" variant="outline" onClick={() => setShowNewDoc(false)}>
+                        <Button type="button" variant="outline" onClick={closeNewDocument}>
                             Cancel
                         </Button>
                         <Button type="submit" variant="primary" disabled={form.processing}>
@@ -650,6 +800,18 @@ export default function ProfileShow({
                     </div>
                 </form>
             </Dialog>
+
+            {showScan && (
+                <ScanDialog
+                    profileId={profile.id}
+                    onReady={fillFromScan}
+                    onClose={() => setShowScan(false)}
+                    onUploadInstead={() => {
+                        setShowScan(false);
+                        openNewDocument();
+                    }}
+                />
+            )}
         </AppLayout>
     );
 }

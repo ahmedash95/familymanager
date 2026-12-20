@@ -1,6 +1,7 @@
 package versions
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -19,6 +20,7 @@ import (
 
 type StoreVersionForm struct {
 	File              *web.Upload `json:"file"`
+	ScanID            *int64      `json:"scan_id"`
 	Label             *string     `json:"label"`
 	Status            string      `json:"status"`
 	IsCompanion       bool        `json:"is_companion"`
@@ -34,12 +36,6 @@ type StoreVersionForm struct {
 	InvoiceAmount     *string     `json:"invoice_amount"`
 	InvoiceCurrency   *string     `json:"invoice_currency"`
 	InvoiceStatus     *string     `json:"invoice_status"`
-}
-
-func (f *StoreVersionForm) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.File, rule.Required),
-	)
 }
 
 type UpdateVersionForm struct {
@@ -76,27 +72,34 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	form, err := r.Validate[StoreVersionForm]()
+	var form StoreVersionForm
+	if err := r.BindInto(&form); err != nil {
+		return web.Fail(err)
+	}
+	file, err := actions.ReceiveFile(r, form.File, form.ScanID)
+	if errors.Is(err, actions.ErrScanNotReady) {
+		return web.Invalid("scan_id", "This scan is no longer available. Please scan the document again.")
+	}
 	if err != nil {
 		return web.Fail(err)
 	}
-	if form.File == nil {
+	if file == nil {
 		return web.Invalid("file", "Choose a file to upload.")
 	}
+	saved := false
+	defer func() {
+		if !saved {
+			file.Release(r)
+		}
+	}()
 
-	relPath, err := actions.BuildStorageRelPath(r, &entity, form.File.Name)
+	relPath, err := actions.BuildStorageRelPath(r, &entity, file.Name)
 	if err != nil {
 		return web.Fail(err)
 	}
-
-	src, err := form.File.Open()
+	size, err := file.SaveTo(relPath)
 	if err != nil {
 		return web.Fail(err)
-	}
-	size, saveErr := actions.SaveUploadedReader(relPath, src)
-	_ = src.Close()
-	if saveErr != nil {
-		return web.Fail(saveErr)
 	}
 
 	status := strings.TrimSpace(form.Status)
@@ -121,14 +124,15 @@ func Store(r *web.Request) *web.Response {
 		Label:            trimPtr(form.Label),
 		Status:           status,
 		IsCompanion:      form.IsCompanion,
-		OriginalFilename: form.File.Name,
+		OriginalFilename: file.Name,
 		StoragePath:      relPath,
-		MimeType:         form.File.ContentType(),
+		MimeType:         file.MimeType,
 		FileSize:         size,
 		IssuedOn:         trimPtr(form.IssuedOn),
 		ExpiresOn:        trimPtr(form.ExpiresOn),
 		Notes:            trimPtr(form.Notes),
-		OCRStatus:        models.OCRStatusPending,
+		OCRStatus:        file.OCRStatus(),
+		OCRText:          file.OCRText,
 		InvoiceVendor:    trimPtr(form.InvoiceVendor),
 		InvoiceNumber:    trimPtr(form.InvoiceNumber),
 		InvoiceDate:      trimPtr(form.InvoiceDate),
@@ -140,6 +144,10 @@ func Store(r *web.Request) *web.Response {
 	if err := model.Create(r, &version); err != nil {
 		_ = actions.DeleteDocumentFile(relPath)
 		return web.Fail(err)
+	}
+	saved = true
+	if err := file.Done(r); err != nil {
+		r.Report(err)
 	}
 
 	if len(form.TagIDs) > 0 {

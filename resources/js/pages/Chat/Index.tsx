@@ -6,6 +6,7 @@ import { Button, type ButtonProps } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { AppLayout } from '@/layouts/AppLayout';
+import { csrfHeaders } from '@/lib/api';
 import type { Profile } from '@/types';
 
 interface AISettings {
@@ -71,14 +72,6 @@ function applyEvent(reply: LiveReply, event: ChatEvent): LiveReply {
         case 'error':
             return { ...reply, phase: 'finished', error: event.text ?? 'The reply was interrupted.' };
     }
-}
-
-function csrfHeaders(): Record<string, string> {
-    const token = document.cookie
-        .split('; ')
-        .find((row) => row.startsWith('XSRF-TOKEN='))
-        ?.slice('XSRF-TOKEN='.length);
-    return token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {};
 }
 
 function reloadMessages() {

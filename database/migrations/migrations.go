@@ -15,4 +15,5 @@ var All = []db.Migration{
 	{Name: "2026_12_20_000006_create_document_search_fts", Run: createDocumentSearchFTS},
 	{Name: "2026_12_20_000007_create_ai_tables", Run: createAITables},
 	{Name: "2026_12_20_000008_create_paperless_imports_table", Run: createPaperlessImportsTable},
+	{Name: "2026_12_20_000009_create_scan_tables", Run: createScanTables},
 }

@@ -5,6 +5,7 @@ import {
     Home,
     LogOut,
     Menu,
+    Printer,
     Search,
     Sparkles,
     Tag as TagIcon,
@@ -226,6 +227,9 @@ function Navigation({ isActive }: { isActive: (prefix: string) => boolean }) {
                 </SidebarLink>
                 <SidebarLink href="/tags" active={isActive('/tags')} icon={<TagIcon className="h-4 w-4" />}>
                     Tags
+                </SidebarLink>
+                <SidebarLink href="/printer" active={isActive('/printer')} icon={<Printer className="h-4 w-4" />}>
+                    Printer
                 </SidebarLink>
             </div>
 
