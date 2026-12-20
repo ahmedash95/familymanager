@@ -12,6 +12,11 @@ services:
       DATABASE_URL: sqlite://database/database.sqlite
       DOCUMENTS_PATH: /app/storage/app/documents
       OCR_LANGUAGES: eng+deu+ara
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-llama3.2}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./data/database:/app/database
       - ./data/documents:/app/storage/app/documents

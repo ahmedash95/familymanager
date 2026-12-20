@@ -37,7 +37,13 @@ func ProcessVersionOCR(ctx context.Context, versionID int64) error {
 		return fmt.Errorf("save ocr result: %w", err)
 	}
 
-	return ReindexEntity(ctx, version.DocumentEntityID)
+	if err := ReindexEntity(ctx, version.DocumentEntityID); err != nil {
+		return err
+	}
+
+	// Best-effort chunk/embedding refresh; does not fail OCR when Ollama is offline.
+	_, _ = IndexEntityChunks(ctx, version.DocumentEntityID)
+	return nil
 }
 
 func extractText(ctx context.Context, fullPath, mimeType string) (string, string, error) {

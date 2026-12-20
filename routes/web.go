@@ -10,6 +10,7 @@ import (
 
 	authhandler "app/handlers/auth"
 	"app/handlers/categories"
+	"app/handlers/chat"
 	"app/handlers/dashboard"
 	"app/handlers/entities"
 	"app/handlers/profiles"
@@ -29,6 +30,13 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Get("/", dashboard.Index).Name("dashboard")
 		route.Get("/search", search.Index).Name("search.index")
+
+		route.Get("/chat", chat.Index).Name("chat.index")
+		route.Post("/chat/messages", chat.Store).Name("chat.store")
+		route.Delete("/chat/messages", chat.Destroy).Name("chat.destroy")
+		route.Patch("/chat/settings", chat.UpdateSettings).Name("chat.settings")
+		route.Post("/chat/test", chat.TestConnection).Name("chat.test")
+		route.Post("/chat/reindex", chat.Reindex).Name("chat.reindex")
 
 		route.Post("/profiles", profiles.Store).Name("profiles.store")
 		route.Get("/profiles/{profile}", profiles.Show).Name("profiles.show")

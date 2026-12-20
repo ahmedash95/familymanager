@@ -13,4 +13,5 @@ var All = []db.Migration{
 	{Name: "2026_12_20_000004_create_document_entities_table", Run: createDocumentEntitiesTable},
 	{Name: "2026_12_20_000005_create_document_versions_table", Run: createDocumentVersionsTable},
 	{Name: "2026_12_20_000006_create_document_search_fts", Run: createDocumentSearchFTS},
+	{Name: "2026_12_20_000007_create_ai_tables", Run: createAITables},
 }

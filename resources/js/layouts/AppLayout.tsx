@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { FolderTree, Home, LogOut, Search, Tag as TagIcon } from 'lucide-react';
+import { FolderTree, Home, LogOut, Search, Sparkles, Tag as TagIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import type { SharedPageProps } from '@/types';
@@ -54,6 +54,9 @@ export function AppLayout({ children, title }: { children: ReactNode; title?: st
                         </SidebarLink>
                         <SidebarLink href="/search" active={isActive('/search')} icon={<Search className="h-4 w-4" />}>
                             Search
+                        </SidebarLink>
+                        <SidebarLink href="/chat" active={isActive('/chat')} icon={<Sparkles className="h-4 w-4" />}>
+                            AI Chat
                         </SidebarLink>
                         <SidebarLink
                             href="/categories"
