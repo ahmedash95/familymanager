@@ -43,7 +43,9 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
     });
     const primaryVersions = versions.filter((v) => !v.is_companion);
     const companions = versions.filter((v) => v.is_companion);
-    const activeVersion = primaryVersions.find((v) => v.status === 'current') || primaryVersions[0] || companions[0];
+    const defaultVersion = primaryVersions.find((v) => v.status === 'current') || primaryVersions[0] || companions[0];
+    const [selectedVersionId, setSelectedVersionId] = useState<number | null>(defaultVersion?.id ?? null);
+    const activeVersion = versions.find((v) => v.id === selectedVersionId) || defaultVersion;
 
     const uploadForm = useForm<{
         file: File | null;
@@ -122,12 +124,12 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
     }
 
     return (
-        <AppLayout title={entity.title}>
+        <AppLayout title={entity.title} wide>
             <Head title={entity.title} />
 
             <div className="space-y-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="space-y-1.5">
+                    <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                             {entity.primary_profile && (
                                 <Link
@@ -142,18 +144,20 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                             ))}
                         </div>
                         <div className="flex flex-wrap items-center gap-2.5">
-                            <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{entity.title}</h2>
+                            <h2 className="min-w-0 break-words text-2xl font-semibold tracking-tight text-slate-900">
+                                {entity.title}
+                            </h2>
                             {entity.is_pinned && (
-                                <Badge variant="info">
+                                <Badge variant="info" className="shrink-0">
                                     <Pin className="h-3 w-3" /> Pinned
                                 </Badge>
                             )}
                         </div>
-                        {entity.description && <p className="max-w-2xl text-sm text-slate-600">{entity.description}</p>}
+                        {entity.description && <p className="max-w-3xl text-sm text-slate-600">{entity.description}</p>}
 
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                             {entity.secondary_profiles && entity.secondary_profiles.length > 0 && (
-                                <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                                     <span>Also on:</span>
                                     {entity.secondary_profiles.map((p) => (
                                         <Link key={p.id} href={`/profiles/${p.id}`}>
@@ -174,7 +178,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <Button variant="primary" onClick={() => setShowUpload(true)}>
                             <Plus className="h-4 w-4" />
                             Upload Version / Photo
@@ -198,212 +202,272 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                     </div>
                 </div>
 
-                {activeVersion && (
-                    <Card>
-                        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 border-b border-slate-100">
-                            <div className="flex items-center gap-2">
-                                <FileText className="h-4 w-4 text-blue-600" />
-                                <CardTitle>{activeVersion.label || activeVersion.original_filename}</CardTitle>
-                                <StatusBadge status={activeVersion.status} />
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <a
-                                    href={`/versions/${activeVersion.id}/preview`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                                >
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                    Open
-                                </a>
-                                <a
-                                    href={`/versions/${activeVersion.id}/download`}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-2.5 text-xs font-medium text-white hover:bg-slate-800"
-                                >
-                                    <Download className="h-3.5 w-3.5" />
-                                    Download
-                                </a>
-                            </div>
-                        </CardHeader>
-                        <CardContent className="grid gap-6 pt-5 lg:grid-cols-[1fr_280px]">
-                            <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                                <VersionPreview version={activeVersion} />
-                            </div>
+                <div className="grid items-start gap-6 lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]">
+                    <div className="space-y-5">
+                        {activeVersion && (
+                            <Card>
+                                <CardHeader className="border-b border-slate-100">
+                                    <CardTitle>File Details</CardTitle>
+                                </CardHeader>
+                                <CardContent className="space-y-4 pt-4 text-xs">
+                                    <div className="space-y-2">
+                                        <MetaRow label="Filename" value={activeVersion.original_filename} />
+                                        <MetaRow label="Size" value={formatBytes(activeVersion.file_size)} />
+                                        <MetaRow label="Type" value={activeVersion.mime_type} />
+                                        <MetaRow label="OCR" value={activeVersion.ocr_status} />
+                                        {activeVersion.issued_on && (
+                                            <MetaRow label="Issued" value={activeVersion.issued_on} />
+                                        )}
+                                        {activeVersion.expires_on && (
+                                            <MetaRow label="Expires" value={activeVersion.expires_on} />
+                                        )}
+                                    </div>
 
-                            <div className="space-y-4 text-xs">
-                                <div className="space-y-2 rounded-lg border border-slate-100 bg-slate-50/70 p-3.5">
-                                    <p className="font-semibold text-slate-900">File Details</p>
-                                    <MetaRow label="Filename" value={activeVersion.original_filename} />
-                                    <MetaRow label="Size" value={formatBytes(activeVersion.file_size)} />
-                                    <MetaRow label="Type" value={activeVersion.mime_type} />
-                                    <MetaRow label="OCR" value={activeVersion.ocr_status} />
-                                    {activeVersion.issued_on && <MetaRow label="Issued" value={activeVersion.issued_on} />}
-                                    {activeVersion.expires_on && (
-                                        <MetaRow label="Expires" value={activeVersion.expires_on} />
-                                    )}
-                                    <div className="pt-1">
+                                    <div className="border-t border-slate-100 pt-3">
                                         <p className="text-[11px] text-slate-400">On-disk path</p>
                                         <p className="mt-0.5 break-all font-mono text-[11px] text-slate-600">
                                             {activeVersion.storage_path}
                                         </p>
                                     </div>
-                                </div>
 
-                                {(activeVersion.invoice_vendor || activeVersion.invoice_amount) && (
-                                    <div className="space-y-2 rounded-lg border border-blue-100 bg-blue-50/40 p-3.5">
-                                        <p className="flex items-center gap-1.5 font-semibold text-slate-900">
-                                            <Receipt className="h-3.5 w-3.5 text-blue-600" />
-                                            Invoice
-                                        </p>
-                                        {activeVersion.invoice_vendor && (
-                                            <MetaRow label="Vendor" value={activeVersion.invoice_vendor} />
-                                        )}
-                                        {activeVersion.invoice_number && (
-                                            <MetaRow label="Invoice #" value={activeVersion.invoice_number} />
-                                        )}
-                                        {activeVersion.invoice_amount && (
-                                            <MetaRow
-                                                label="Amount"
-                                                value={`${activeVersion.invoice_amount} ${activeVersion.invoice_currency || 'EUR'}`}
-                                            />
-                                        )}
-                                        {activeVersion.invoice_due_date && (
-                                            <MetaRow label="Due date" value={activeVersion.invoice_due_date} />
-                                        )}
-                                        {activeVersion.invoice_status && (
-                                            <MetaRow label="Status" value={activeVersion.invoice_status} />
-                                        )}
-                                    </div>
-                                )}
-
-                                {activeVersion.notes && (
-                                    <div className="space-y-1">
-                                        <p className="font-semibold text-slate-900">Notes</p>
-                                        <p className="text-slate-600">{activeVersion.notes}</p>
-                                    </div>
-                                )}
-                            </div>
-                        </CardContent>
-                    </Card>
-                )}
-
-                {companions.length > 0 && (
-                    <section className="space-y-3">
-                        <div className="flex items-center gap-2">
-                            <ImageIcon className="h-4 w-4 text-blue-600" />
-                            <h3 className="text-sm font-semibold text-slate-900">
-                                Companion Attachments ({companions.length})
-                            </h3>
-                        </div>
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                            {companions.map((c) => (
-                                <Card key={c.id}>
-                                    <CardContent className="space-y-3 pt-4">
-                                        {c.mime_type.startsWith('image/') && (
-                                            <div className="flex h-44 items-center justify-center overflow-hidden rounded-lg bg-slate-100">
-                                                <img
-                                                    src={`/versions/${c.id}/preview`}
-                                                    alt={c.label || c.original_filename}
-                                                    className="max-h-full max-w-full object-contain"
+                                    {(activeVersion.invoice_vendor || activeVersion.invoice_amount) && (
+                                        <div className="space-y-2 rounded-lg border border-blue-100 bg-blue-50/40 p-3">
+                                            <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                                                <Receipt className="h-3.5 w-3.5 text-blue-600" />
+                                                Invoice
+                                            </p>
+                                            {activeVersion.invoice_vendor && (
+                                                <MetaRow label="Vendor" value={activeVersion.invoice_vendor} />
+                                            )}
+                                            {activeVersion.invoice_number && (
+                                                <MetaRow label="Invoice #" value={activeVersion.invoice_number} />
+                                            )}
+                                            {activeVersion.invoice_amount && (
+                                                <MetaRow
+                                                    label="Amount"
+                                                    value={`${activeVersion.invoice_amount} ${activeVersion.invoice_currency || 'EUR'}`}
                                                 />
-                                            </div>
-                                        )}
-                                        <div>
-                                            <p className="text-sm font-medium text-slate-900">
-                                                {c.label || c.original_filename}
-                                            </p>
-                                            <p className="text-xs text-slate-500">
-                                                {formatBytes(c.file_size)}
-                                                {c.issued_on ? ` · ${c.issued_on}` : ''}
-                                            </p>
-                                            {c.notes && <p className="mt-1 text-xs text-slate-600">{c.notes}</p>}
-                                        </div>
-                                        <div className="flex items-center justify-between pt-1">
-                                            <a
-                                                href={`/versions/${c.id}/download`}
-                                                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
-                                            >
-                                                <Download className="h-3.5 w-3.5" />
-                                                Download
-                                            </a>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    if (confirm(`Delete "${c.label || c.original_filename}"?`)) {
-                                                        router.delete(`/versions/${c.id}`);
-                                                    }
-                                                }}
-                                                className="text-xs text-slate-400 hover:text-red-600"
-                                            >
-                                                Remove
-                                            </button>
-                                        </div>
-                                    </CardContent>
-                                </Card>
-                            ))}
-                        </div>
-                    </section>
-                )}
-
-                <Card>
-                    <CardHeader className="border-b border-slate-100">
-                        <CardTitle>Version History ({primaryVersions.length})</CardTitle>
-                    </CardHeader>
-                    <CardContent className="divide-y divide-slate-100 pt-2">
-                        {primaryVersions.length === 0 ? (
-                            <p className="py-4 text-sm text-slate-500">No versions uploaded yet.</p>
-                        ) : (
-                            primaryVersions.map((v) => (
-                                <div key={v.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-                                    <div className="min-w-0 space-y-1">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="text-sm font-medium text-slate-900">
-                                                {v.label || v.original_filename}
-                                            </span>
-                                            <StatusBadge status={v.status} />
-                                            {v.tags?.map((t) => (
-                                                <Link key={t.id} href={`/tags/${t.id}`}>
-                                                    <Badge variant="outline">#{t.name}</Badge>
-                                                </Link>
-                                            ))}
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                                            <span>{v.original_filename}</span>
-                                            <span>{formatBytes(v.file_size)}</span>
-                                            {v.issued_on && <span>Issued {v.issued_on}</span>}
-                                            {v.expires_on && (
-                                                <span className="inline-flex items-center gap-1 text-amber-700">
-                                                    <Calendar className="h-3 w-3" /> Expires {v.expires_on}
-                                                </span>
+                                            )}
+                                            {activeVersion.invoice_due_date && (
+                                                <MetaRow label="Due date" value={activeVersion.invoice_due_date} />
+                                            )}
+                                            {activeVersion.invoice_status && (
+                                                <MetaRow label="Status" value={activeVersion.invoice_status} />
                                             )}
                                         </div>
-                                        {v.notes && <p className="text-xs text-slate-600">{v.notes}</p>}
-                                    </div>
+                                    )}
+
+                                    {activeVersion.notes && (
+                                        <div className="space-y-1 border-t border-slate-100 pt-3">
+                                            <p className="font-semibold text-slate-900">Notes</p>
+                                            <p className="leading-relaxed text-slate-600">{activeVersion.notes}</p>
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        )}
+
+                        {companions.length > 0 && (
+                            <Card>
+                                <CardHeader className="border-b border-slate-100">
                                     <div className="flex items-center gap-2">
+                                        <ImageIcon className="h-4 w-4 text-blue-600" />
+                                        <CardTitle>Companion Attachments ({companions.length})</CardTitle>
+                                    </div>
+                                </CardHeader>
+                                <CardContent className="space-y-3 pt-4">
+                                    {companions.map((c) => {
+                                        const isSelected = activeVersion?.id === c.id;
+                                        return (
+                                            <div
+                                                key={c.id}
+                                                onClick={() => setSelectedVersionId(c.id)}
+                                                className={`cursor-pointer rounded-lg border p-3 transition-colors ${
+                                                    isSelected
+                                                        ? 'border-blue-400 bg-blue-50/40'
+                                                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-3">
+                                                    {c.mime_type.startsWith('image/') && (
+                                                        <img
+                                                            src={`/versions/${c.id}/preview`}
+                                                            alt={c.label || c.original_filename}
+                                                            className="h-14 w-12 shrink-0 rounded border border-slate-200 bg-slate-100 object-cover"
+                                                        />
+                                                    )}
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="truncate text-sm font-medium text-slate-900">
+                                                            {c.label || c.original_filename}
+                                                        </p>
+                                                        <p className="text-xs text-slate-500">
+                                                            {formatBytes(c.file_size)}
+                                                            {c.issued_on ? ` · ${c.issued_on}` : ''}
+                                                        </p>
+                                                        <div className="mt-1.5 flex items-center gap-3">
+                                                            <a
+                                                                href={`/versions/${c.id}/download`}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+                                                            >
+                                                                <Download className="h-3 w-3" />
+                                                                Download
+                                                            </a>
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    if (
+                                                                        confirm(
+                                                                            `Delete "${c.label || c.original_filename}"?`,
+                                                                        )
+                                                                    ) {
+                                                                        router.delete(`/versions/${c.id}`);
+                                                                    }
+                                                                }}
+                                                                className="text-xs text-slate-400 hover:text-red-600"
+                                                            >
+                                                                Remove
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </CardContent>
+                            </Card>
+                        )}
+
+                        <Card>
+                            <CardHeader className="border-b border-slate-100">
+                                <CardTitle>Version History ({primaryVersions.length})</CardTitle>
+                            </CardHeader>
+                            <CardContent className="divide-y divide-slate-100 pt-2">
+                                {primaryVersions.length === 0 ? (
+                                    <p className="py-4 text-sm text-slate-500">No versions uploaded yet.</p>
+                                ) : (
+                                    primaryVersions.map((v) => {
+                                        const isSelected = activeVersion?.id === v.id;
+                                        return (
+                                            <div
+                                                key={v.id}
+                                                onClick={() => setSelectedVersionId(v.id)}
+                                                className={`-mx-2 my-1 cursor-pointer rounded-lg px-2 py-2.5 transition-colors ${
+                                                    isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                                                }`}
+                                            >
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0 flex-1 space-y-1">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="break-words text-sm font-medium text-slate-900">
+                                                                {v.label || v.original_filename}
+                                                            </span>
+                                                            <StatusBadge status={v.status} />
+                                                        </div>
+                                                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500">
+                                                            <span>{formatBytes(v.file_size)}</span>
+                                                            {v.issued_on && <span>Issued {v.issued_on}</span>}
+                                                            {v.expires_on && (
+                                                                <span className="inline-flex items-center gap-1 text-amber-700">
+                                                                    <Calendar className="h-3 w-3" /> {v.expires_on}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {v.tags && v.tags.length > 0 && (
+                                                            <div className="flex flex-wrap gap-1 pt-0.5">
+                                                                {v.tags.map((t) => (
+                                                                    <Link
+                                                                        key={t.id}
+                                                                        href={`/tags/${t.id}`}
+                                                                        onClick={(e) => e.stopPropagation()}
+                                                                    >
+                                                                        <Badge variant="outline">#{t.name}</Badge>
+                                                                    </Link>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex shrink-0 items-center gap-1">
+                                                        <a
+                                                            href={`/versions/${v.id}/download`}
+                                                            onClick={(e) => e.stopPropagation()}
+                                                            title="Download"
+                                                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                                        >
+                                                            <Download className="h-3.5 w-3.5" />
+                                                        </a>
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            className="h-7 w-7"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                if (
+                                                                    confirm(
+                                                                        `Delete version "${v.label || v.original_filename}"?`,
+                                                                    )
+                                                                ) {
+                                                                    router.delete(`/versions/${v.id}`);
+                                                                }
+                                                            }}
+                                                        >
+                                                            <Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-red-600" />
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </CardContent>
+                        </Card>
+                    </div>
+
+                    <div className="min-w-0 lg:sticky lg:top-20">
+                        {activeVersion ? (
+                            <Card className="flex flex-col overflow-hidden">
+                                <CardHeader className="flex-row items-center justify-between gap-3 border-b border-slate-100">
+                                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                                        <FileText className="h-4 w-4 shrink-0 text-blue-600" />
+                                        <CardTitle className="truncate">
+                                            {activeVersion.label || activeVersion.original_filename}
+                                        </CardTitle>
+                                        <StatusBadge status={activeVersion.status} />
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-2">
                                         <a
-                                            href={`/versions/${v.id}/download`}
-                                            className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                            href={`/versions/${activeVersion.id}/preview`}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                        >
+                                            <ExternalLink className="h-3.5 w-3.5" />
+                                            Open
+                                        </a>
+                                        <a
+                                            href={`/versions/${activeVersion.id}/download`}
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-2.5 text-xs font-medium text-white hover:bg-slate-800"
                                         >
                                             <Download className="h-3.5 w-3.5" />
                                             Download
                                         </a>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            onClick={() => {
-                                                if (confirm(`Delete version "${v.label || v.original_filename}"?`)) {
-                                                    router.delete(`/versions/${v.id}`);
-                                                }
-                                            }}
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-red-600" />
-                                        </Button>
                                     </div>
+                                </CardHeader>
+                                <div className="h-[calc(100vh-13rem)] min-h-[560px] bg-slate-50">
+                                    <VersionPreview version={activeVersion} />
                                 </div>
-                            ))
+                            </Card>
+                        ) : (
+                            <Card>
+                                <CardContent className="flex h-96 flex-col items-center justify-center gap-2 text-slate-400">
+                                    <FileText className="h-9 w-9" />
+                                    <p className="text-sm">No files uploaded yet. Click &ldquo;Upload Version / Photo&rdquo;.</p>
+                                </CardContent>
+                            </Card>
                         )}
-                    </CardContent>
-                </Card>
+                    </div>
+                </div>
             </div>
 
             <Dialog
@@ -721,9 +785,11 @@ function StatusBadge({ status }: { status: DocumentVersion['status'] }) {
 
 function MetaRow({ label, value }: { label: string; value: string }) {
     return (
-        <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-500">{label}</span>
-            <span className="font-medium text-slate-900">{value}</span>
+        <div className="flex items-center justify-between gap-3">
+            <span className="shrink-0 text-slate-500">{label}</span>
+            <span className="min-w-0 truncate text-right font-medium text-slate-900" title={value}>
+                {value}
+            </span>
         </div>
     );
 }
@@ -731,11 +797,11 @@ function MetaRow({ label, value }: { label: string; value: string }) {
 function VersionPreview({ version }: { version: DocumentVersion }) {
     if (version.mime_type.startsWith('image/')) {
         return (
-            <div className="flex min-h-64 items-center justify-center p-4">
+            <div className="flex h-full w-full items-center justify-center overflow-auto p-6">
                 <img
                     src={`/versions/${version.id}/preview`}
                     alt={version.label || version.original_filename}
-                    className="max-h-96 rounded object-contain"
+                    className="max-h-full max-w-full rounded object-contain shadow-xs"
                 />
             </div>
         );
@@ -745,20 +811,20 @@ function VersionPreview({ version }: { version: DocumentVersion }) {
             <iframe
                 src={`/versions/${version.id}/preview`}
                 title={version.label || version.original_filename}
-                className="h-96 w-full border-0"
+                className="h-full w-full border-0"
             />
         );
     }
     if (version.ocr_text) {
         return (
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-slate-700">
+            <pre className="h-full overflow-auto whitespace-pre-wrap p-6 font-mono text-sm leading-relaxed text-slate-700">
                 {version.ocr_text}
             </pre>
         );
     }
     return (
-        <div className="flex h-52 flex-col items-center justify-center gap-2 text-slate-400">
-            <FileText className="h-8 w-8" />
+        <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
+            <FileText className="h-9 w-9" />
             <p className="text-xs">Preview unavailable for {version.mime_type}. Use Download to open.</p>
         </div>
     );

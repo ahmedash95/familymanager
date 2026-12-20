@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import type { SharedPageProps } from '@/types';
 
-export function AppLayout({ children, title }: { children: ReactNode; title?: string }) {
+export function AppLayout({ children, title, wide = false }: { children: ReactNode; title?: string; wide?: boolean }) {
     const page = usePage<SharedPageProps>();
     const { auth, sidebarProfiles = [], sidebarTags = [] } = page.props;
     const toast = typeof page.flash?.toast === 'string' ? page.flash.toast : null;
@@ -166,14 +166,18 @@ export function AppLayout({ children, title }: { children: ReactNode; title?: st
 
             <div className="flex min-w-0 flex-1 flex-col">
                 <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-6 backdrop-blur">
-                    <div className="flex items-center gap-3">
-                        <Link href="/" className="text-sm font-semibold text-slate-900 lg:hidden">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <Link href="/" className="shrink-0 text-sm font-semibold text-slate-900 lg:hidden">
                             FamilyManager
                         </Link>
-                        {title && <h1 className="hidden text-sm font-semibold text-slate-900 lg:block">{title}</h1>}
+                        {title && (
+                            <h1 className="hidden min-w-0 truncate text-sm font-semibold text-slate-900 lg:block" title={title}>
+                                {title}
+                            </h1>
+                        )}
                     </div>
 
-                    <form onSubmit={handleSearch} className="relative w-full max-w-md">
+                    <form onSubmit={handleSearch} className="relative w-full max-w-md shrink-0">
                         <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                         <input
                             ref={searchRef}
@@ -192,7 +196,9 @@ export function AppLayout({ children, title }: { children: ReactNode; title?: st
                     </div>
                 )}
 
-                <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-6">{children}</main>
+                <main className={`mx-auto w-full flex-1 px-6 py-6 ${wide ? 'max-w-[1600px]' : 'max-w-6xl'}`}>
+                    {children}
+                </main>
             </div>
         </div>
     );

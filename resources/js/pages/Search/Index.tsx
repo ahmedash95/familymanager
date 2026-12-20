@@ -137,10 +137,10 @@ export default function SearchIndex({ filters, results, profiles, categories, ta
                     {results.map((entity) => (
                         <Card key={entity.id} className="hover:border-slate-300">
                             <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
-                                <div className="min-w-0">
+                                <div className="min-w-0 flex-1">
                                     <Link
                                         href={`/documents/${entity.id}`}
-                                        className="text-base font-semibold text-slate-900 hover:text-blue-600"
+                                        className="block break-words text-base font-semibold text-slate-900 hover:text-blue-600"
                                     >
                                         {entity.title}
                                     </Link>

@@ -285,7 +285,7 @@ export default function ProfileShow({
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <Link
                                                         href={`/documents/${entity.id}`}
-                                                        className="text-base font-semibold text-slate-900 hover:text-blue-600"
+                                                        className="min-w-0 break-words text-base font-semibold text-slate-900 hover:text-blue-600"
                                                     >
                                                         {entity.title}
                                                     </Link>
