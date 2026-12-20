@@ -26,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY --from=backend /app/familymanager /app/familymanager
+COPY public /app/public
 COPY --from=frontend /app/public /app/public
 RUN mkdir -p /app/database /app/storage/app/documents /app/storage/framework/sessions /app/storage/logs
 
