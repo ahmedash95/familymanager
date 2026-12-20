@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 
 	"app/actions"
@@ -53,12 +54,14 @@ func TestOllamaRAGChatIndexesEmbeddingsAndCitesMatchingDocument(t *testing.T) {
 			if len(req.Messages) > 0 {
 				lastChatPrompt = req.Messages[0].Content
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"message": map[string]string{
-					"role":    "assistant",
-					"content": "Ahmed's Passport (P2026-994812) expires on 2036-03-09.",
-				},
-			})
+			for _, part := range []string{
+				`{"message":{"role":"assistant","thinking":"Checking the passport."},"done":false}`,
+				`{"message":{"role":"assistant","content":"P2026-994812 expires"},"done":false}`,
+				`{"message":{"role":"assistant","content":" on 2036-03-09."},"done":false}`,
+				`{"message":{"role":"assistant","content":""},"done":true}`,
+			} {
+				_, _ = w.Write([]byte(part + "\n"))
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -121,9 +124,20 @@ func TestOllamaRAGChatIndexesEmbeddingsAndCitesMatchingDocument(t *testing.T) {
 	}
 
 	// 3. Ask a question and verify RAG retrieves Ahmed's Passport and cites it
-	client.ActingAs(&user).Post("/chat/messages", url.Values{
+	reply := client.ActingAs(&user).Post("/chat/messages", url.Values{
 		"question": {"When does Ahmed's passport expire?"},
-	}).AssertOK().AssertInertia("Chat/Index")
+	}).AssertOK()
+	var kinds []string
+	for line := range strings.Lines(reply.Body) {
+		var event actions.ChatEvent
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("bad stream line %q: %v", line, err)
+		}
+		kinds = append(kinds, event.Type)
+	}
+	if got := strings.Join(kinds, " "); got != "sources thinking token token done" {
+		t.Errorf("streamed events = %q", got)
+	}
 
 	if !strings.Contains(lastChatPrompt, "P2026-994812") {
 		t.Errorf("expected system prompt sent to Ollama to contain retrieved passport OCR, got: %s", lastChatPrompt)
@@ -133,7 +147,79 @@ func TestOllamaRAGChatIndexesEmbeddingsAndCitesMatchingDocument(t *testing.T) {
 	if err != nil || len(msgs) != 2 {
 		t.Fatalf("expected 2 chat messages (user + assistant), got %d", len(msgs))
 	}
+	if msgs[1].Content != "P2026-994812 expires on 2036-03-09." {
+		t.Errorf("saved answer = %q", msgs[1].Content)
+	}
 	if msgs[1].SourcesJSON == nil || !strings.Contains(*msgs[1].SourcesJSON, "Ahmed's Passport") {
 		t.Errorf("expected assistant message to cite Ahmed's Passport, got %v", msgs[1].SourcesJSON)
 	}
+}
+
+func TestLongDocumentsAreEmbeddedInSmallBatches(t *testing.T) {
+	var batches []int
+	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		batches = append(batches, len(req.Input))
+		vecs := make([][]float32, len(req.Input))
+		for i := range vecs {
+			vecs[i] = []float32{0.5, -1}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": vecs})
+	}))
+	defer ollama.Close()
+	t.Setenv("OLLAMA_URL", ollama.URL)
+
+	client := tests.New(t)
+	profile := models.Profile{Name: "Household", Slug: "household", Type: models.ProfileTypeOther}
+	if err := model.Create(client.Context(), &profile); err != nil {
+		t.Fatal(err)
+	}
+	entity := models.DocumentEntity{PrimaryProfileID: profile.ID, Title: "Terms", Slug: "terms"}
+	if err := model.Create(client.Context(), &entity); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Repeat("Gebühren für Österreich ", 1500)
+	if err := model.Create(client.Context(), &models.DocumentVersion{
+		DocumentEntityID: entity.ID, OriginalFilename: "terms.pdf", StoragePath: "terms.pdf", OCRText: &text,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	embedded, err := actions.IndexEntityChunks(client.Context(), entity.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, n := range batches {
+		if n > 32 {
+			t.Errorf("batch of %d chunks sent to Ollama", n)
+		}
+		total += n
+	}
+	if len(batches) < 2 || total != embedded {
+		t.Fatalf("batches = %v, embedded = %d", batches, embedded)
+	}
+}
+
+func TestAnInterruptedReplyKeepsItsPartialTextAndReportsTheError(t *testing.T) {
+	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat" {
+			http.Error(w, "no embeddings", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"message":{"content":"Half an"},"done":false}` + "\n" + `{"error":"model crashed"}` + "\n"))
+	}))
+	defer ollama.Close()
+	t.Setenv("OLLAMA_URL", ollama.URL)
+
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	client.ActingAs(&user).Post("/chat/messages", url.Values{"question": {"Hello?"}}).
+		AssertOK().AssertSee("model crashed")
+
+	client.AssertDatabaseHas("chat_messages", db.Values{"role": "assistant", "content": "Half an"})
 }

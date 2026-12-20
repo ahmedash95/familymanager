@@ -1,9 +1,8 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { CheckCircle2, FileText, RefreshCw, Send, Settings2, Sparkles, Trash2, XCircle } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { ArrowUp, CheckCircle2, FileText, RefreshCw, Settings2, Square, Trash2, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Markdown } from '@/components/Markdown';
+import { Button, type ButtonProps } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { AppLayout } from '@/layouts/AppLayout';
@@ -44,6 +43,50 @@ interface ChatProps {
     };
 }
 
+interface LiveReply {
+    question: string;
+    phase: 'searching' | 'thinking' | 'answering' | 'finished';
+    thinking: string;
+    answer: string;
+    sources: ChatSource[];
+    savedId: number | null;
+    error: string | null;
+}
+
+type ChatEvent =
+    | { type: 'sources'; sources?: ChatSource[] }
+    | { type: 'thinking' | 'token' | 'error'; text?: string }
+    | { type: 'done'; message_id?: number };
+
+function applyEvent(reply: LiveReply, event: ChatEvent): LiveReply {
+    switch (event.type) {
+        case 'sources':
+            return { ...reply, phase: 'thinking', sources: event.sources ?? [] };
+        case 'thinking':
+            return { ...reply, thinking: reply.thinking + (event.text ?? '') };
+        case 'token':
+            return { ...reply, phase: 'answering', answer: reply.answer + (event.text ?? '') };
+        case 'done':
+            return { ...reply, phase: 'finished', savedId: event.message_id ?? null };
+        case 'error':
+            return { ...reply, phase: 'finished', error: event.text ?? 'The reply was interrupted.' };
+    }
+}
+
+function csrfHeaders(): Record<string, string> {
+    const token = document.cookie
+        .split('; ')
+        .find((row) => row.startsWith('XSRF-TOKEN='))
+        ?.slice('XSRF-TOKEN='.length);
+    return token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {};
+}
+
+function reloadMessages() {
+    return new Promise<void>((resolve) => {
+        router.reload({ only: ['messages', 'indexStats'], onFinish: () => resolve() });
+    });
+}
+
 const STARTER_PROMPTS = [
     "When does Ahmed's passport expire and what is the document number?",
     'Summarize my unpaid invoices with amounts and due dates',
@@ -61,13 +104,23 @@ export default function ChatIndex({ settings, messages, profiles, indexStats }: 
         models: string[];
     }>({ loading: false, models: [] });
 
-    const askForm = useForm<{
-        question: string;
-        profile_id: string;
-    }>({
-        question: '',
-        profile_id: '',
-    });
+    const [question, setQuestion] = useState('');
+    const [profileId, setProfileId] = useState('');
+    const [live, setLive] = useState<LiveReply | null>(null);
+    const abort = useRef<AbortController | null>(null);
+    const scroller = useRef<HTMLDivElement>(null);
+    const followReply = useRef(true);
+
+    const streaming = live !== null && live.phase !== 'finished';
+    const showLive = live !== null && !messages.some((m) => m.id === live.savedId);
+    const empty = messages.length === 0 && !showLive;
+
+    useEffect(() => {
+        const el = scroller.current;
+        if (el && followReply.current) el.scrollTop = el.scrollHeight;
+    }, [messages, live]);
+
+    useEffect(() => () => abort.current?.abort(), []);
 
     const settingsForm = useForm<{
         ollama_url: string;
@@ -81,32 +134,91 @@ export default function ChatIndex({ settings, messages, profiles, indexStats }: 
         system_prompt: settings.system_prompt || '',
     });
 
-    function submitQuestion(e: FormEvent) {
-        e.preventDefault();
-        if (!askForm.data.question.trim()) return;
-        askForm.post('/chat/messages', {
-            preserveScroll: true,
-            onSuccess: () => askForm.setData('question', ''),
+    async function ask(text: string) {
+        text = text.trim();
+        if (!text || abort.current) return;
+
+        const controller = new AbortController();
+        abort.current = controller;
+        followReply.current = true;
+        setQuestion('');
+
+        // A stopped or failed reply is still on screen; swap in its saved copy first.
+        if (live) await reloadMessages();
+
+        setLive({
+            question: text,
+            phase: 'searching',
+            thinking: '',
+            answer: '',
+            sources: [],
+            savedId: null,
+            error: null,
         });
+
+        try {
+            const res = await fetch('/chat/messages', {
+                method: 'POST',
+                signal: controller.signal,
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...csrfHeaders() },
+                body: JSON.stringify({ question: text, profile_id: profileId ? Number(profileId) : null }),
+            });
+            if (res.status === 401 || res.status === 403) {
+                throw new Error('Your session has expired. Reload the page and sign in again.');
+            }
+            if (!res.ok || !res.body) {
+                const body = (await res.json().catch(() => null)) as { message?: string } | null;
+                throw new Error(body?.message || `The request failed (${res.status}).`);
+            }
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let finished = false;
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() ?? '';
+                for (const line of lines) {
+                    if (!line) continue;
+                    const event = JSON.parse(line) as ChatEvent;
+                    finished ||= event.type === 'done' || event.type === 'error';
+                    setLive((reply) => reply && applyEvent(reply, event));
+                }
+            }
+            if (!finished) throw new Error('The connection closed before the reply finished.');
+            await reloadMessages();
+        } catch (err) {
+            const error = controller.signal.aborted ? null : err instanceof Error ? err.message : 'The request failed.';
+            setLive((reply) => reply && { ...reply, phase: 'finished', error });
+        } finally {
+            abort.current = null;
+        }
     }
 
-    function sendStarter(prompt: string) {
-        askForm.setData('question', prompt);
+    function submitQuestion(e: FormEvent) {
+        e.preventDefault();
+        void ask(question);
+    }
+
+    function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void ask(question);
+        }
     }
 
     async function testOllama() {
         setTestState({ loading: true, models: [] });
         try {
-            const csrf = document.cookie
-                .split('; ')
-                .find((row) => row.startsWith('XSRF-TOKEN='))
-                ?.split('=')[1];
             const res = await fetch('/chat/test', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'application/json',
-                    ...(csrf ? { 'X-XSRF-TOKEN': decodeURIComponent(csrf) } : {}),
+                    ...csrfHeaders(),
                 },
                 body: JSON.stringify({ ollama_url: settingsForm.data.ollama_url }),
             });
@@ -147,143 +259,109 @@ export default function ChatIndex({ settings, messages, profiles, indexStats }: 
     }
 
     return (
-        <AppLayout title="AI Chat">
+        <AppLayout title="AI Chat" fill>
             <Head title="AI Chat" />
 
-            <div className="flex h-[calc(100vh-8.5rem)] flex-col gap-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <h2 className="text-xl font-semibold tracking-tight text-slate-900">Household AI Chat</h2>
-                            <Badge variant="info">Ollama RAG</Badge>
-                        </div>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                            Endpoint: <code className="font-mono text-slate-700">{settings.ollama_url}</code> · Chat:{' '}
-                            <code className="font-mono text-slate-700">{settings.chat_model}</code> · Embeddings:{' '}
-                            <code className="font-mono text-slate-700">{settings.embed_model}</code> (
-                            {indexStats.embeddedChunks}/{indexStats.totalChunks} chunks embedded)
+            <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-2 sm:px-6">
+                <p className="min-w-0 truncate text-xs text-slate-500">
+                    <span className="font-medium text-slate-700">{settings.chat_model}</span>
+                    <span className="hidden sm:inline">
+                        {' · '}
+                        {indexStats.embeddedChunks.toLocaleString()} of {indexStats.totalChunks.toLocaleString()} chunks
+                        embedded
+                    </span>
+                </p>
+                <div className="flex shrink-0 items-center gap-1">
+                    <ToolbarButton
+                        label={reindexing ? 'Embedding...' : 'Reindex'}
+                        onClick={triggerReindex}
+                        disabled={reindexing}
+                    >
+                        <RefreshCw className={`h-3.5 w-3.5 ${reindexing ? 'animate-spin' : ''}`} />
+                    </ToolbarButton>
+                    <ToolbarButton label="Settings" onClick={() => setShowSettings(true)}>
+                        <Settings2 className="h-3.5 w-3.5" />
+                    </ToolbarButton>
+                    {messages.length > 0 && (
+                        <ToolbarButton
+                            label="Clear"
+                            disabled={streaming}
+                            onClick={() => {
+                                if (confirm('Clear chat history?')) {
+                                    router.delete('/chat/messages', { onSuccess: () => setLive(null) });
+                                }
+                            }}
+                        >
+                            <Trash2 className="h-3.5 w-3.5" />
+                        </ToolbarButton>
+                    )}
+                </div>
+            </div>
+
+            <div className={`flex min-h-0 flex-1 flex-col ${empty ? 'overflow-y-auto' : ''}`}>
+                {empty ? (
+                    <div className="mx-auto mt-auto w-full max-w-3xl px-4 pt-6 pb-6 text-center sm:px-6">
+                        <h2 className="text-2xl font-semibold tracking-tight text-balance text-slate-900 sm:text-3xl">
+                            Ask about your family documents
+                        </h2>
+                        <p className="mt-2 text-sm text-slate-500">
+                            Answers come from your own archive and stay on your own Ollama server.
                         </p>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={triggerReindex} disabled={reindexing}>
-                            <RefreshCw className={`h-3.5 w-3.5 ${reindexing ? 'animate-spin' : ''}`} />
-                            {reindexing ? 'Embedding...' : 'Reindex Embeddings'}
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => setShowSettings(true)}>
-                            <Settings2 className="h-3.5 w-3.5" />
-                            Ollama Settings
-                        </Button>
-                        {messages.length > 0 && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                    if (confirm('Clear chat history?')) {
-                                        router.delete('/chat/messages');
-                                    }
-                                }}
-                            >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Clear
-                            </Button>
-                        )}
-                    </div>
-                </div>
-
-                <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                    <CardContent className="flex-1 space-y-4 overflow-y-auto p-5">
-                        {messages.length === 0 ? (
-                            <div className="flex h-full flex-col items-center justify-center py-8 text-center">
-                                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                                    <Sparkles className="h-5 w-5" />
-                                </span>
-                                <h3 className="mt-3 text-base font-semibold text-slate-900">
-                                    Ask your local Ollama about your family documents
-                                </h3>
-                                <p className="mt-1 max-w-md text-xs text-slate-500">
-                                    Retrieves relevant document versions, OCR text, expiry dates, and invoice metadata
-                                    using vector embeddings + SQLite FTS5, and sends them only to your own Ollama
-                                    server.
-                                </p>
-                                <div className="mt-5 grid max-w-xl gap-2 sm:grid-cols-2">
-                                    {STARTER_PROMPTS.map((prompt) => (
-                                        <button
-                                            key={prompt}
-                                            type="button"
-                                            onClick={() => sendStarter(prompt)}
-                                            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-xs text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/40"
-                                        >
-                                            {prompt}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        ) : (
-                            messages.map((msg) => (
-                                <div
-                                    key={msg.id}
-                                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                                >
-                                    <div
-                                        className={`max-w-2xl rounded-xl px-4 py-3 text-sm ${
-                                            msg.role === 'user'
-                                                ? 'bg-slate-900 text-white'
-                                                : 'border border-slate-200 bg-slate-50 text-slate-900'
-                                        }`}
-                                    >
-                                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
-
-                                        {msg.role === 'assistant' && msg.sources && msg.sources.length > 0 && (
-                                            <div className="mt-3 border-t border-slate-200/80 pt-2.5">
-                                                <p className="mb-1.5 text-[11px] font-medium text-slate-500">
-                                                    Referenced documents
-                                                </p>
-                                                <div className="flex flex-wrap gap-1.5">
-                                                    {msg.sources.map((src) => (
-                                                        <Link
-                                                            key={src.entity_id}
-                                                            href={`/documents/${src.entity_id}`}
-                                                            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700"
-                                                        >
-                                                            <FileText className="h-3 w-3 text-blue-600" />
-                                                            <span>{src.title}</span>
-                                                            {src.profile_name && (
-                                                                <span className="text-[11px] text-slate-400">
-                                                                    ({src.profile_name})
-                                                                </span>
-                                                            )}
-                                                        </Link>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        <p
-                                            className={`mt-1.5 text-[10px] ${
-                                                msg.role === 'user' ? 'text-slate-400' : 'text-slate-400'
-                                            }`}
-                                        >
+                ) : (
+                    <div
+                        ref={scroller}
+                        onScroll={(e) => {
+                            const el = e.currentTarget;
+                            followReply.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+                        }}
+                        className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
+                    >
+                        <div className="mx-auto w-full max-w-3xl space-y-8 px-4 pt-4 pb-10 sm:px-6">
+                            {messages.map((msg) =>
+                                msg.role === 'user' ? (
+                                    <UserMessage key={msg.id} text={msg.content} />
+                                ) : (
+                                    <div key={msg.id}>
+                                        <Markdown text={msg.content} />
+                                        <Sources sources={msg.sources} />
+                                        <p className="mt-3 text-xs text-slate-500">
                                             {msg.created_at}
                                             {msg.model ? ` · ${msg.model}` : ''}
                                         </p>
                                     </div>
-                                </div>
-                            ))
-                        )}
-                    </CardContent>
+                                ),
+                            )}
+                            {showLive && <LiveExchange reply={live} />}
+                        </div>
+                    </div>
+                )}
 
-                    <form onSubmit={submitQuestion} className="border-t border-slate-200 bg-white p-3.5">
-                        {askForm.errors.question && (
-                            <p className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
-                                {askForm.errors.question}
-                            </p>
-                        )}
-                        <div className="flex flex-wrap items-center gap-2">
+                <form
+                    onSubmit={submitQuestion}
+                    className={`relative mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 sm:px-6 ${
+                        empty
+                            ? ''
+                            : 'before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-8 before:bg-linear-to-t before:from-white'
+                    }`}
+                >
+                    <div className="rounded-2xl border border-slate-300 bg-white p-2 shadow-sm transition-colors focus-within:border-blue-500 focus-within:ring-3 focus-within:ring-blue-500/15">
+                        <Textarea
+                            value={question}
+                            onChange={(e) => setQuestion(e.target.value)}
+                            onKeyDown={handleKeyDown}
+                            placeholder="Ask about your documents..."
+                            aria-label="Message"
+                            rows={1}
+                            maxLength={2000}
+                            className="field-sizing-content max-h-48 min-h-11 resize-none border-0 bg-transparent px-2.5 py-2 text-base leading-6 focus:ring-0 sm:text-[15px]"
+                            autoFocus
+                        />
+                        <div className="flex items-center justify-between gap-2 pt-1">
                             <Select
-                                value={askForm.data.profile_id}
-                                onChange={(e) => askForm.setData('profile_id', e.target.value)}
-                                className="w-44 shrink-0"
+                                value={profileId}
+                                onChange={(e) => setProfileId(e.target.value)}
+                                className="field-sizing-content h-8 w-auto max-w-60 cursor-pointer rounded-full border-0 bg-slate-100 py-0 text-xs font-medium text-slate-700 hover:bg-slate-200"
                                 aria-label="Scope to profile"
                             >
                                 <option value="">Entire household</option>
@@ -293,20 +371,53 @@ export default function ChatIndex({ settings, messages, profiles, indexStats }: 
                                     </option>
                                 ))}
                             </Select>
-                            <Input
-                                value={askForm.data.question}
-                                onChange={(e) => askForm.setData('question', e.target.value)}
-                                placeholder="Ask about passports, renewals, invoices, leases..."
-                                className="min-w-0 flex-1"
-                                disabled={askForm.processing}
-                            />
-                            <Button type="submit" variant="primary" disabled={askForm.processing}>
-                                <Send className="h-3.5 w-3.5" />
-                                {askForm.processing ? 'Thinking...' : 'Ask'}
-                            </Button>
+                            {streaming ? (
+                                <Button
+                                    key="stop"
+                                    type="button"
+                                    size="icon"
+                                    className="rounded-full"
+                                    aria-label="Stop"
+                                    title="Stop"
+                                    onClick={() => abort.current?.abort()}
+                                >
+                                    <Square className="h-3 w-3 fill-current" />
+                                </Button>
+                            ) : (
+                                <Button
+                                    key="send"
+                                    type="submit"
+                                    variant="primary"
+                                    size="icon"
+                                    className="rounded-full disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100"
+                                    aria-label="Send"
+                                    title="Send"
+                                    disabled={!question.trim()}
+                                >
+                                    <ArrowUp className="h-4 w-4" />
+                                </Button>
+                            )}
                         </div>
-                    </form>
-                </Card>
+                    </div>
+                    <p className="mt-2 text-center text-xs text-slate-500">
+                        Answers can be wrong. Check the source document for anything important.
+                    </p>
+                </form>
+
+                {empty && (
+                    <div className="mx-auto mb-auto grid w-full max-w-3xl gap-2 px-4 pt-3 pb-8 sm:grid-cols-2 sm:px-6">
+                        {STARTER_PROMPTS.map((prompt) => (
+                            <button
+                                key={prompt}
+                                type="button"
+                                onClick={() => void ask(prompt)}
+                                className="cursor-pointer rounded-xl border border-slate-200 px-4 py-3 text-left text-sm leading-5 text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none"
+                            >
+                                {prompt}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </div>
 
             <Dialog
@@ -399,5 +510,94 @@ export default function ChatIndex({ settings, messages, profiles, indexStats }: 
                 </form>
             </Dialog>
         </AppLayout>
+    );
+}
+
+function ToolbarButton({ label, children, ...props }: { label: string } & ButtonProps) {
+    return (
+        <Button type="button" variant="ghost" size="sm" aria-label={label} title={label} {...props}>
+            {children}
+            <span className="hidden sm:inline">{label}</span>
+        </Button>
+    );
+}
+
+function UserMessage({ text }: { text: string }) {
+    return (
+        <div className="flex justify-end">
+            <p className="max-w-[85%] rounded-2xl bg-slate-100 px-4 py-2.5 text-[15px] leading-6 break-words whitespace-pre-wrap text-slate-900">
+                {text}
+            </p>
+        </div>
+    );
+}
+
+function LiveExchange({ reply }: { reply: LiveReply }) {
+    const waiting = reply.phase === 'searching' || reply.phase === 'thinking';
+
+    return (
+        <>
+            <UserMessage text={reply.question} />
+            <div>
+                {waiting && (
+                    <p role="status" className="flex items-center gap-2.5 text-[15px] leading-7 text-slate-500">
+                        <span className="flex gap-1" aria-hidden="true">
+                            {[0, 150, 300].map((delay) => (
+                                <span
+                                    key={delay}
+                                    className="h-1.5 w-1.5 animate-bounce rounded-full bg-blue-600 motion-reduce:animate-none"
+                                    style={{ animationDelay: `${delay}ms` }}
+                                />
+                            ))}
+                        </span>
+                        {reply.phase === 'searching' ? 'Searching your documents…' : 'Thinking…'}
+                    </p>
+                )}
+                {reply.thinking && (
+                    <details open={waiting} className="my-3 text-sm text-slate-500">
+                        <summary className="cursor-pointer font-medium hover:text-slate-700">Reasoning</summary>
+                        <p className="mt-2 border-l-2 border-slate-200 pl-4 leading-6 whitespace-pre-wrap">
+                            {reply.thinking}
+                        </p>
+                    </details>
+                )}
+                {reply.answer && <Markdown text={reply.answer} streaming={reply.phase === 'answering'} />}
+                {reply.phase === 'finished' && !reply.error && reply.savedId === null && (
+                    <p className="mt-2 text-sm text-slate-500">Stopped.</p>
+                )}
+                {reply.error && (
+                    <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                        {reply.error}
+                    </p>
+                )}
+                {reply.phase === 'finished' && reply.answer && <Sources sources={reply.sources} />}
+            </div>
+        </>
+    );
+}
+
+function Sources({ sources }: { sources: ChatSource[] | null }) {
+    if (!sources || sources.length === 0) return null;
+
+    return (
+        <div className="mt-4">
+            <p className="mb-2 text-xs font-medium text-slate-500">Sources</p>
+            <div className="flex flex-wrap gap-2">
+                {sources.map((src) => (
+                    <Link
+                        key={src.entity_id}
+                        href={`/documents/${src.entity_id}`}
+                        title={src.profile_name ? `${src.title} (${src.profile_name})` : src.title}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 sm:max-w-72"
+                    >
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                        <span className="truncate">{src.title}</span>
+                        {src.profile_name && (
+                            <span className="shrink-0 font-normal text-slate-500">{src.profile_name}</span>
+                        )}
+                    </Link>
+                ))}
+            </div>
+        </div>
     );
 }

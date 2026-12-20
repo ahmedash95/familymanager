@@ -3,6 +3,8 @@ package chat
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"slices"
 	"strings"
 
 	"go.laravel.com/db"
@@ -13,6 +15,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/jobs"
 	"app/models"
 )
 
@@ -63,12 +66,13 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	rawMessages, err := model.Query[models.ChatMessage]().
-		OrderBy("id").
+		OrderByDesc("id").
 		Limit(100).
 		Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
+	slices.Reverse(rawMessages)
 
 	messages := make([]ChatMessageDTO, 0, len(rawMessages))
 	for _, m := range rawMessages {
@@ -125,11 +129,26 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	if _, err := actions.AskHouseholdAI(r, form.Question, form.ProfileID); err != nil {
-		return web.Invalid("question", fmt.Sprintf("Could not reach Ollama: %v", err))
+	indexed, err := model.Query[models.DocumentChunk]().Count(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if indexed == 0 {
+		if _, err := jobs.QueueFullIndex(r); err != nil {
+			return web.Fail(err)
+		}
 	}
 
-	return web.RedirectRoute("chat.index")
+	return web.Stream(func(w io.Writer) error {
+		encoder := json.NewEncoder(w)
+		emit := func(event actions.ChatEvent) error { return encoder.Encode(event) }
+
+		_, err := actions.AskHouseholdAI(r, form.Question, form.ProfileID, emit)
+		if err != nil && r.Err() == nil {
+			return emit(actions.ChatEvent{Type: actions.ChatEventError, Text: err.Error()})
+		}
+		return nil
+	}).WithHeader("Content-Type", "application/x-ndjson")
 }
 
 func Destroy(r *web.Request) *web.Response {
@@ -198,25 +217,11 @@ func TestConnection(r *web.Request) *web.Response {
 }
 
 func Reindex(r *web.Request) *web.Response {
-	entities, err := model.Query[models.DocumentEntity]().Get(r)
+	queued, err := jobs.QueueFullIndex(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	totalEmbedded := 0
-	var lastEmbedErr error
-	for _, e := range entities {
-		n, err := actions.IndexEntityChunks(r, e.ID)
-		totalEmbedded += n
-		if err != nil {
-			lastEmbedErr = err
-		}
-	}
-
-	if lastEmbedErr != nil {
-		inertia.Flash(r, "toast", fmt.Sprintf("Indexed %d document(s), but Ollama embeddings failed: %v", len(entities), lastEmbedErr))
-	} else {
-		inertia.Flash(r, "toast", fmt.Sprintf("Indexed %d document(s) and generated %d vector embedding(s).", len(entities), totalEmbedded))
-	}
+	inertia.Flash(r, "toast", fmt.Sprintf("Indexing %d document(s) in the background.", queued))
 	return web.RedirectRoute("chat.index")
 }

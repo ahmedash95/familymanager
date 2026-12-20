@@ -12,3 +12,19 @@
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
 }
+
+/* Writing cursor at the end of a reply that is still streaming. */
+.streaming-reply > :is(p, h3, h4, h5):last-child::after,
+.streaming-reply > :is(ul, ol):last-child > li:last-child:not(:has(> :is(p, ul, ol)))::after,
+.streaming-reply > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+.streaming-reply > :is(ul, ol):last-child > li:last-child > :is(ul, ol):last-child > li:last-child::after {
+    content: '';
+    display: inline-block;
+    width: 0.5rem;
+    height: 1rem;
+    margin-left: 0.25rem;
+    border-radius: 2px;
+    vertical-align: -0.125rem;
+    background: var(--color-blue-600);
+    animation: var(--animate-pulse);
+}

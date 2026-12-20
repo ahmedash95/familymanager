@@ -4,7 +4,18 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import type { SharedPageProps } from '@/types';
 
-export function AppLayout({ children, title, wide = false }: { children: ReactNode; title?: string; wide?: boolean }) {
+export function AppLayout({
+    children,
+    title,
+    wide = false,
+    fill = false,
+}: {
+    children: ReactNode;
+    title?: string;
+    wide?: boolean;
+    /** Lock the page to the window height and let the content manage its own scrolling. */
+    fill?: boolean;
+}) {
     const page = usePage<SharedPageProps>();
     const { auth, sidebarProfiles = [], sidebarTags = [] } = page.props;
     const toast = typeof page.flash?.toast === 'string' ? page.flash.toast : null;
@@ -36,7 +47,7 @@ export function AppLayout({ children, title, wide = false }: { children: ReactNo
     }
 
     return (
-        <div className="flex min-h-screen bg-slate-50 text-slate-900">
+        <div className={`flex text-slate-900 ${fill ? 'h-dvh overflow-hidden bg-white' : 'min-h-screen bg-slate-50'}`}>
             <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
                 <div className="flex h-14 items-center gap-2.5 border-b border-slate-100 px-4">
                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">
@@ -166,18 +177,21 @@ export function AppLayout({ children, title, wide = false }: { children: ReactNo
 
             <div className="flex min-w-0 flex-1 flex-col">
                 <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-6 backdrop-blur">
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="flex shrink-0 items-center gap-3 lg:min-w-0 lg:flex-1 lg:shrink">
                         <Link href="/" className="shrink-0 text-sm font-semibold text-slate-900 lg:hidden">
                             FamilyManager
                         </Link>
                         {title && (
-                            <h1 className="hidden min-w-0 truncate text-sm font-semibold text-slate-900 lg:block" title={title}>
+                            <h1
+                                className="hidden min-w-0 truncate text-sm font-semibold text-slate-900 lg:block"
+                                title={title}
+                            >
                                 {title}
                             </h1>
                         )}
                     </div>
 
-                    <form onSubmit={handleSearch} className="relative w-full max-w-md shrink-0">
+                    <form onSubmit={handleSearch} className="relative w-full max-w-md min-w-0 lg:shrink-0">
                         <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                         <input
                             ref={searchRef}
@@ -196,7 +210,13 @@ export function AppLayout({ children, title, wide = false }: { children: ReactNo
                     </div>
                 )}
 
-                <main className={`mx-auto w-full flex-1 px-6 py-6 ${wide ? 'max-w-[1600px]' : 'max-w-6xl'}`}>
+                <main
+                    className={
+                        fill
+                            ? 'flex min-h-0 w-full flex-1 flex-col'
+                            : `mx-auto w-full flex-1 px-6 py-6 ${wide ? 'max-w-[1600px]' : 'max-w-6xl'}`
+                    }
+                >
                     {children}
                 </main>
             </div>

@@ -3,6 +3,8 @@ package actions
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +20,15 @@ import (
 
 	"app/models"
 )
+
+const embedBatchSize = 32
+
+// Loading a model can take a while, but a reply may stream for as long as it needs.
+var ollamaStreamClient = func() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 3 * time.Minute
+	return &http.Client{Transport: transport}
+}()
 
 const defaultSystemPrompt = `You are FamilyManager AI, a private household document assistant.
 Answer questions accurately and concisely using ONLY the retrieved household document context provided below.
@@ -179,14 +190,15 @@ func embedTextsLegacy(ctx context.Context, client *http.Client, baseURL, embedMo
 	return out, nil
 }
 
-func ChatWithOllama(ctx context.Context, baseURL, chatModel string, messages []OllamaMessage) (string, error) {
+// ChatWithOllama streams a reply, passing each piece to onDelta as it arrives. When
+// the stream breaks it returns the text received so far along with the error.
+func ChatWithOllama(ctx context.Context, baseURL, chatModel string, messages []OllamaMessage, onDelta func(thinking, content string) error) (string, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	client := &http.Client{Timeout: 120 * time.Second}
 
 	payload, err := json.Marshal(map[string]any{
 		"model":    chatModel,
 		"messages": messages,
-		"stream":   false,
+		"stream":   true,
 	})
 	if err != nil {
 		return "", err
@@ -198,7 +210,7 @@ func ChatWithOllama(ctx context.Context, baseURL, chatModel string, messages []O
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := client.Do(req)
+	resp, err := ollamaStreamClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("connect to Ollama at %s: %w", baseURL, err)
 	}
@@ -209,13 +221,33 @@ func ChatWithOllama(ctx context.Context, baseURL, chatModel string, messages []O
 		return "", fmt.Errorf("Ollama chat returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	var parsed struct {
-		Message OllamaMessage `json:"message"`
+	var answer strings.Builder
+	decoder := json.NewDecoder(resp.Body)
+	for {
+		var part struct {
+			Message struct {
+				Content  string `json:"content"`
+				Thinking string `json:"thinking"`
+			} `json:"message"`
+			Done  bool   `json:"done"`
+			Error string `json:"error"`
+		}
+		if err := decoder.Decode(&part); err != nil {
+			return strings.TrimSpace(answer.String()), fmt.Errorf("read Ollama reply: %w", err)
+		}
+		if part.Error != "" {
+			return strings.TrimSpace(answer.String()), fmt.Errorf("Ollama stopped: %s", part.Error)
+		}
+		answer.WriteString(part.Message.Content)
+		if part.Message.Content != "" || part.Message.Thinking != "" {
+			if err := onDelta(part.Message.Thinking, part.Message.Content); err != nil {
+				return strings.TrimSpace(answer.String()), err
+			}
+		}
+		if part.Done {
+			return strings.TrimSpace(answer.String()), nil
+		}
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		return "", fmt.Errorf("decode Ollama chat response: %w", err)
-	}
-	return strings.TrimSpace(parsed.Message.Content), nil
 }
 
 func IndexEntityChunks(ctx context.Context, entityID int64) (int, error) {
@@ -320,10 +352,6 @@ func IndexEntityChunks(ctx context.Context, entityID int64) (int, error) {
 		}
 	}
 
-	if _, err := db.Exec(ctx, "DELETE FROM document_chunks WHERE document_entity_id = ?", entity.ID); err != nil {
-		return 0, fmt.Errorf("clear old chunks: %w", err)
-	}
-
 	texts := make([]string, len(chunks))
 	for i, c := range chunks {
 		texts[i] = c.content
@@ -332,34 +360,65 @@ func IndexEntityChunks(ctx context.Context, entityID int64) (int, error) {
 	var vectors [][]float32
 	var embedErr error
 	if settings.OllamaURL != "" && settings.EmbedModel != "" {
-		vectors, embedErr = EmbedTexts(ctx, settings.OllamaURL, settings.EmbedModel, texts)
+		for batch := range slices.Chunk(texts, embedBatchSize) {
+			var vecs [][]float32
+			vecs, embedErr = EmbedTexts(ctx, settings.OllamaURL, settings.EmbedModel, batch)
+			if embedErr != nil {
+				break
+			}
+			vectors = append(vectors, vecs...)
+		}
 	}
 
 	embeddedCount := 0
-	for i, c := range chunks {
-		row := models.DocumentChunk{
-			DocumentEntityID:  entity.ID,
-			DocumentVersionID: c.versionID,
-			ChunkIndex:        int64(i),
-			Content:           c.content,
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		if _, err := db.Exec(ctx, "DELETE FROM document_chunks WHERE document_entity_id = ?", entity.ID); err != nil {
+			return fmt.Errorf("clear old chunks: %w", err)
 		}
-		if embedErr == nil && i < len(vectors) && len(vectors[i]) > 0 {
-			b, _ := json.Marshal(vectors[i])
-			s := string(b)
-			m := settings.EmbedModel
-			row.EmbeddingJSON = &s
-			row.EmbeddingModel = &m
-			embeddedCount++
+		for i, c := range chunks {
+			row := models.DocumentChunk{
+				DocumentEntityID:  entity.ID,
+				DocumentVersionID: c.versionID,
+				ChunkIndex:        int64(i),
+				Content:           c.content,
+			}
+			if embedErr == nil && i < len(vectors) && len(vectors[i]) > 0 {
+				encoded := encodeEmbedding(vectors[i])
+				embedModel := settings.EmbedModel
+				row.EmbeddingJSON = &encoded
+				row.EmbeddingModel = &embedModel
+				embeddedCount++
+			}
+			if err := model.Create(ctx, &row); err != nil {
+				return fmt.Errorf("save chunk: %w", err)
+			}
 		}
-		if err := model.Create(ctx, &row); err != nil {
-			return embeddedCount, fmt.Errorf("save chunk: %w", err)
-		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
 
 	return embeddedCount, embedErr
 }
 
-func AskHouseholdAI(ctx context.Context, question string, profileID *int64) (models.ChatMessage, error) {
+// ChatEvent is one line of the streamed chat reply.
+type ChatEvent struct {
+	Type      string              `json:"type"`
+	Text      string              `json:"text,omitempty"`
+	Sources   []models.ChatSource `json:"sources,omitempty"`
+	MessageID int64               `json:"message_id,omitempty"`
+}
+
+const (
+	ChatEventSources  = "sources"
+	ChatEventThinking = "thinking"
+	ChatEventToken    = "token"
+	ChatEventDone     = "done"
+	ChatEventError    = "error"
+)
+
+func AskHouseholdAI(ctx context.Context, question string, profileID *int64, emit func(ChatEvent) error) (models.ChatMessage, error) {
 	settings, err := LoadAISettings(ctx)
 	if err != nil {
 		return models.ChatMessage{}, err
@@ -375,6 +434,10 @@ func AskHouseholdAI(ctx context.Context, question string, profileID *int64) (mod
 
 	retrieved, sources, err := retrieveContext(ctx, settings, question, profileID, 6)
 	if err != nil {
+		return models.ChatMessage{}, err
+	}
+
+	if err := emit(ChatEvent{Type: ChatEventSources, Sources: sources}); err != nil {
 		return models.ChatMessage{}, err
 	}
 
@@ -413,9 +476,19 @@ func AskHouseholdAI(ctx context.Context, question string, profileID *int64) (mod
 	}
 	ollamaMsgs = append(ollamaMsgs, OllamaMessage{Role: "user", Content: userMsg.Content})
 
-	answer, err := ChatWithOllama(ctx, settings.OllamaURL, settings.ChatModel, ollamaMsgs)
-	if err != nil {
-		return models.ChatMessage{}, err
+	answer, chatErr := ChatWithOllama(ctx, settings.OllamaURL, settings.ChatModel, ollamaMsgs, func(thinking, content string) error {
+		if thinking != "" {
+			if err := emit(ChatEvent{Type: ChatEventThinking, Text: thinking}); err != nil {
+				return err
+			}
+		}
+		if content != "" {
+			return emit(ChatEvent{Type: ChatEventToken, Text: content})
+		}
+		return nil
+	})
+	if chatErr != nil && answer == "" {
+		return models.ChatMessage{}, chatErr
 	}
 
 	var sourcesJSON *string
@@ -432,11 +505,15 @@ func AskHouseholdAI(ctx context.Context, question string, profileID *int64) (mod
 		SourcesJSON: sourcesJSON,
 		ModelName:   &modelName,
 	}
-	if err := model.Create(ctx, &assistantMsg); err != nil {
+	// Pressing Stop cancels ctx, and the part already shown should stay in the history.
+	if err := model.Create(context.WithoutCancel(ctx), &assistantMsg); err != nil {
 		return models.ChatMessage{}, err
 	}
+	if chatErr != nil {
+		return assistantMsg, chatErr
+	}
 
-	return assistantMsg, nil
+	return assistantMsg, emit(ChatEvent{Type: ChatEventDone, MessageID: assistantMsg.ID})
 }
 
 func retrieveContext(ctx context.Context, settings models.AISetting, question string, profileID *int64, topK int) ([]string, []models.ChatSource, error) {
@@ -475,14 +552,6 @@ func retrieveContext(ctx context.Context, settings models.AISetting, question st
 		return false
 	}
 
-	// Ensure chunks exist if none have been built yet
-	if len(allChunks) == 0 && len(entities) > 0 {
-		for _, e := range entities {
-			_, _ = IndexEntityChunks(ctx, e.ID)
-		}
-		allChunks, _ = model.Query[models.DocumentChunk]().Get(ctx)
-	}
-
 	var queryVec []float32
 	if settings.OllamaURL != "" && settings.EmbedModel != "" {
 		if vecs, err := EmbedTexts(ctx, settings.OllamaURL, settings.EmbedModel, []string{question}); err == nil && len(vecs) == 1 {
@@ -507,8 +576,7 @@ func retrieveContext(ctx context.Context, settings models.AISetting, question st
 		}
 		score := ftsRank[c.DocumentEntityID]
 		if len(queryVec) > 0 && c.EmbeddingJSON != nil && *c.EmbeddingJSON != "" {
-			var vec []float32
-			if err := json.Unmarshal([]byte(*c.EmbeddingJSON), &vec); err == nil && len(vec) == len(queryVec) {
+			if vec, err := decodeEmbedding(*c.EmbeddingJSON); err == nil && len(vec) == len(queryVec) {
 				score += cosineSimilarity(queryVec, vec)
 			}
 		}
@@ -562,6 +630,33 @@ func retrieveContext(ctx context.Context, settings models.AISetting, question st
 	return texts, sources, nil
 }
 
+// encodeEmbedding packs a vector as base64 float32s, which loads far faster than
+// JSON when a question is compared against every chunk in the archive.
+func encodeEmbedding(vec []float32) string {
+	buf := make([]byte, 0, 4*len(vec))
+	for _, f := range vec {
+		buf = binary.LittleEndian.AppendUint32(buf, math.Float32bits(f))
+	}
+	return base64.StdEncoding.EncodeToString(buf)
+}
+
+func decodeEmbedding(encoded string) ([]float32, error) {
+	var vec []float32
+	if strings.HasPrefix(encoded, "[") {
+		err := json.Unmarshal([]byte(encoded), &vec)
+		return vec, err
+	}
+	buf, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, err
+	}
+	vec = make([]float32, len(buf)/4)
+	for i := range vec {
+		vec[i] = math.Float32frombits(binary.LittleEndian.Uint32(buf[4*i:]))
+	}
+	return vec, nil
+}
+
 func cosineSimilarity(a, b []float32) float64 {
 	var dot, normA, normB float64
 	for i := range a {
@@ -584,7 +679,7 @@ func splitText(text string, size, overlap int) []string {
 	step := max(size-overlap, 1)
 	for start := 0; start < len(text); start += step {
 		end := min(start+size, len(text))
-		out = append(out, text[start:end])
+		out = append(out, strings.ToValidUTF8(text[start:end], ""))
 		if end == len(text) {
 			break
 		}
