@@ -1,0 +1,765 @@
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import {
+    Calendar,
+    Download,
+    Edit3,
+    ExternalLink,
+    FileText,
+    Image as ImageIcon,
+    Pin,
+    Plus,
+    Receipt,
+    Trash2,
+    Upload,
+} from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog } from '@/components/ui/dialog';
+import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { AppLayout } from '@/layouts/AppLayout';
+import { formatBytes, type Category, type DocumentEntity, type DocumentVersion, type Profile, type Tag } from '@/types';
+
+interface EntityShowProps {
+    entity: DocumentEntity;
+    categoryPath: string[];
+    allProfiles: Profile[];
+    allCategories: Category[];
+    allTags: Tag[];
+}
+
+export default function EntityShow({ entity, categoryPath, allProfiles, allCategories, allTags }: EntityShowProps) {
+    const [showUpload, setShowUpload] = useState(false);
+    const [showEdit, setShowEdit] = useState(false);
+    const [showUploadInvoice, setShowUploadInvoice] = useState(false);
+
+    const versions = [...(entity.versions || [])].sort((a, b) => {
+        if (a.status === 'current' && b.status !== 'current') return -1;
+        if (b.status === 'current' && a.status !== 'current') return 1;
+        const dateA = a.issued_on || a.created_at;
+        const dateB = b.issued_on || b.created_at;
+        return dateB.localeCompare(dateA);
+    });
+    const primaryVersions = versions.filter((v) => !v.is_companion);
+    const companions = versions.filter((v) => v.is_companion);
+    const activeVersion = primaryVersions.find((v) => v.status === 'current') || primaryVersions[0] || companions[0];
+
+    const uploadForm = useForm<{
+        file: File | null;
+        label: string;
+        status: string;
+        is_companion: boolean;
+        supersede_previous: boolean;
+        issued_on: string;
+        expires_on: string;
+        notes: string;
+        tag_ids: number[];
+        invoice_vendor: string;
+        invoice_number: string;
+        invoice_date: string;
+        invoice_due_date: string;
+        invoice_amount: string;
+        invoice_currency: string;
+        invoice_status: string;
+    }>({
+        file: null,
+        label: '',
+        status: 'current',
+        is_companion: false,
+        supersede_previous: true,
+        issued_on: '',
+        expires_on: '',
+        notes: '',
+        tag_ids: [],
+        invoice_vendor: '',
+        invoice_number: '',
+        invoice_date: '',
+        invoice_due_date: '',
+        invoice_amount: '',
+        invoice_currency: 'EUR',
+        invoice_status: '',
+    });
+
+    const editForm = useForm<{
+        primary_profile_id: number;
+        category_id: string;
+        title: string;
+        description: string;
+        is_pinned: boolean;
+        secondary_profile_ids: number[];
+        tag_ids: number[];
+    }>({
+        primary_profile_id: entity.primary_profile_id,
+        category_id: entity.category_id ? String(entity.category_id) : '',
+        title: entity.title,
+        description: entity.description || '',
+        is_pinned: entity.is_pinned,
+        secondary_profile_ids: (entity.secondary_profiles || []).map((p) => p.id),
+        tag_ids: (entity.tags || []).map((t) => t.id),
+    });
+
+    function toggleId(list: number[], id: number): number[] {
+        return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+    }
+
+    function submitUpload(e: FormEvent) {
+        e.preventDefault();
+        uploadForm.post(`/documents/${entity.id}/versions`, {
+            forceFormData: true,
+            onSuccess: () => {
+                setShowUpload(false);
+                uploadForm.reset();
+            },
+        });
+    }
+
+    function submitEdit(e: FormEvent) {
+        e.preventDefault();
+        editForm.patch(`/documents/${entity.id}`, {
+            onSuccess: () => setShowEdit(false),
+        });
+    }
+
+    return (
+        <AppLayout title={entity.title}>
+            <Head title={entity.title} />
+
+            <div className="space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            {entity.primary_profile && (
+                                <Link
+                                    href={`/profiles/${entity.primary_profile.id}`}
+                                    className="font-medium text-blue-600 hover:underline"
+                                >
+                                    {entity.primary_profile.name}
+                                </Link>
+                            )}
+                            {categoryPath.map((seg) => (
+                                <span key={seg}>/ {seg}</span>
+                            ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{entity.title}</h2>
+                            {entity.is_pinned && (
+                                <Badge variant="info">
+                                    <Pin className="h-3 w-3" /> Pinned
+                                </Badge>
+                            )}
+                        </div>
+                        {entity.description && <p className="max-w-2xl text-sm text-slate-600">{entity.description}</p>}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {entity.secondary_profiles && entity.secondary_profiles.length > 0 && (
+                                <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                                    <span>Also on:</span>
+                                    {entity.secondary_profiles.map((p) => (
+                                        <Link key={p.id} href={`/profiles/${p.id}`}>
+                                            <Badge variant="outline" className="hover:bg-slate-50">
+                                                {p.name}
+                                            </Badge>
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+                            {entity.tags?.map((t) => (
+                                <Link key={t.id} href={`/tags/${t.id}`}>
+                                    <Badge variant="secondary" className="hover:bg-slate-200">
+                                        #{t.name}
+                                    </Badge>
+                                </Link>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="primary" onClick={() => setShowUpload(true)}>
+                            <Plus className="h-4 w-4" />
+                            Upload Version / Photo
+                        </Button>
+                        <Button variant="outline" onClick={() => setShowEdit(true)}>
+                            <Edit3 className="h-4 w-4" />
+                            Edit Details
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            title="Delete document"
+                            onClick={() => {
+                                if (confirm(`Delete "${entity.title}" and all its stored files?`)) {
+                                    router.delete(`/documents/${entity.id}`);
+                                }
+                            }}
+                        >
+                            <Trash2 className="h-4 w-4 text-slate-500 hover:text-red-600" />
+                        </Button>
+                    </div>
+                </div>
+
+                {activeVersion && (
+                    <Card>
+                        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 border-b border-slate-100">
+                            <div className="flex items-center gap-2">
+                                <FileText className="h-4 w-4 text-blue-600" />
+                                <CardTitle>{activeVersion.label || activeVersion.original_filename}</CardTitle>
+                                <StatusBadge status={activeVersion.status} />
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <a
+                                    href={`/versions/${activeVersion.id}/preview`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    Open
+                                </a>
+                                <a
+                                    href={`/versions/${activeVersion.id}/download`}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-2.5 text-xs font-medium text-white hover:bg-slate-800"
+                                >
+                                    <Download className="h-3.5 w-3.5" />
+                                    Download
+                                </a>
+                            </div>
+                        </CardHeader>
+                        <CardContent className="grid gap-6 pt-5 lg:grid-cols-[1fr_280px]">
+                            <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                                <VersionPreview version={activeVersion} />
+                            </div>
+
+                            <div className="space-y-4 text-xs">
+                                <div className="space-y-2 rounded-lg border border-slate-100 bg-slate-50/70 p-3.5">
+                                    <p className="font-semibold text-slate-900">File Details</p>
+                                    <MetaRow label="Filename" value={activeVersion.original_filename} />
+                                    <MetaRow label="Size" value={formatBytes(activeVersion.file_size)} />
+                                    <MetaRow label="Type" value={activeVersion.mime_type} />
+                                    <MetaRow label="OCR" value={activeVersion.ocr_status} />
+                                    {activeVersion.issued_on && <MetaRow label="Issued" value={activeVersion.issued_on} />}
+                                    {activeVersion.expires_on && (
+                                        <MetaRow label="Expires" value={activeVersion.expires_on} />
+                                    )}
+                                    <div className="pt-1">
+                                        <p className="text-[11px] text-slate-400">On-disk path</p>
+                                        <p className="mt-0.5 break-all font-mono text-[11px] text-slate-600">
+                                            {activeVersion.storage_path}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {(activeVersion.invoice_vendor || activeVersion.invoice_amount) && (
+                                    <div className="space-y-2 rounded-lg border border-blue-100 bg-blue-50/40 p-3.5">
+                                        <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                                            <Receipt className="h-3.5 w-3.5 text-blue-600" />
+                                            Invoice
+                                        </p>
+                                        {activeVersion.invoice_vendor && (
+                                            <MetaRow label="Vendor" value={activeVersion.invoice_vendor} />
+                                        )}
+                                        {activeVersion.invoice_number && (
+                                            <MetaRow label="Invoice #" value={activeVersion.invoice_number} />
+                                        )}
+                                        {activeVersion.invoice_amount && (
+                                            <MetaRow
+                                                label="Amount"
+                                                value={`${activeVersion.invoice_amount} ${activeVersion.invoice_currency || 'EUR'}`}
+                                            />
+                                        )}
+                                        {activeVersion.invoice_due_date && (
+                                            <MetaRow label="Due date" value={activeVersion.invoice_due_date} />
+                                        )}
+                                        {activeVersion.invoice_status && (
+                                            <MetaRow label="Status" value={activeVersion.invoice_status} />
+                                        )}
+                                    </div>
+                                )}
+
+                                {activeVersion.notes && (
+                                    <div className="space-y-1">
+                                        <p className="font-semibold text-slate-900">Notes</p>
+                                        <p className="text-slate-600">{activeVersion.notes}</p>
+                                    </div>
+                                )}
+                            </div>
+                        </CardContent>
+                    </Card>
+                )}
+
+                {companions.length > 0 && (
+                    <section className="space-y-3">
+                        <div className="flex items-center gap-2">
+                            <ImageIcon className="h-4 w-4 text-blue-600" />
+                            <h3 className="text-sm font-semibold text-slate-900">
+                                Companion Attachments ({companions.length})
+                            </h3>
+                        </div>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {companions.map((c) => (
+                                <Card key={c.id}>
+                                    <CardContent className="space-y-3 pt-4">
+                                        {c.mime_type.startsWith('image/') && (
+                                            <div className="flex h-44 items-center justify-center overflow-hidden rounded-lg bg-slate-100">
+                                                <img
+                                                    src={`/versions/${c.id}/preview`}
+                                                    alt={c.label || c.original_filename}
+                                                    className="max-h-full max-w-full object-contain"
+                                                />
+                                            </div>
+                                        )}
+                                        <div>
+                                            <p className="text-sm font-medium text-slate-900">
+                                                {c.label || c.original_filename}
+                                            </p>
+                                            <p className="text-xs text-slate-500">
+                                                {formatBytes(c.file_size)}
+                                                {c.issued_on ? ` · ${c.issued_on}` : ''}
+                                            </p>
+                                            {c.notes && <p className="mt-1 text-xs text-slate-600">{c.notes}</p>}
+                                        </div>
+                                        <div className="flex items-center justify-between pt-1">
+                                            <a
+                                                href={`/versions/${c.id}/download`}
+                                                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+                                            >
+                                                <Download className="h-3.5 w-3.5" />
+                                                Download
+                                            </a>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (confirm(`Delete "${c.label || c.original_filename}"?`)) {
+                                                        router.delete(`/versions/${c.id}`);
+                                                    }
+                                                }}
+                                                className="text-xs text-slate-400 hover:text-red-600"
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            ))}
+                        </div>
+                    </section>
+                )}
+
+                <Card>
+                    <CardHeader className="border-b border-slate-100">
+                        <CardTitle>Version History ({primaryVersions.length})</CardTitle>
+                    </CardHeader>
+                    <CardContent className="divide-y divide-slate-100 pt-2">
+                        {primaryVersions.length === 0 ? (
+                            <p className="py-4 text-sm text-slate-500">No versions uploaded yet.</p>
+                        ) : (
+                            primaryVersions.map((v) => (
+                                <div key={v.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                                    <div className="min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-sm font-medium text-slate-900">
+                                                {v.label || v.original_filename}
+                                            </span>
+                                            <StatusBadge status={v.status} />
+                                            {v.tags?.map((t) => (
+                                                <Link key={t.id} href={`/tags/${t.id}`}>
+                                                    <Badge variant="outline">#{t.name}</Badge>
+                                                </Link>
+                                            ))}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                                            <span>{v.original_filename}</span>
+                                            <span>{formatBytes(v.file_size)}</span>
+                                            {v.issued_on && <span>Issued {v.issued_on}</span>}
+                                            {v.expires_on && (
+                                                <span className="inline-flex items-center gap-1 text-amber-700">
+                                                    <Calendar className="h-3 w-3" /> Expires {v.expires_on}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {v.notes && <p className="text-xs text-slate-600">{v.notes}</p>}
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <a
+                                            href={`/versions/${v.id}/download`}
+                                            className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                        >
+                                            <Download className="h-3.5 w-3.5" />
+                                            Download
+                                        </a>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() => {
+                                                if (confirm(`Delete version "${v.label || v.original_filename}"?`)) {
+                                                    router.delete(`/versions/${v.id}`);
+                                                }
+                                            }}
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-red-600" />
+                                        </Button>
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </CardContent>
+                </Card>
+            </div>
+
+            <Dialog
+                open={showUpload}
+                onClose={() => setShowUpload(false)}
+                title="Upload New Version or Companion File"
+                description="Add a renewal scan, archived version, or companion file (such as a biometric passport photo)."
+                className="max-w-xl"
+            >
+                <form onSubmit={submitUpload} className="space-y-4">
+                    <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+                        <Label htmlFor="ver-file" className="mb-1.5 flex items-center gap-1.5">
+                            <Upload className="h-3.5 w-3.5 text-slate-500" />
+                            Choose File
+                        </Label>
+                        <input
+                            id="ver-file"
+                            type="file"
+                            required
+                            onChange={(e) => uploadForm.setData('file', e.target.files?.[0] || null)}
+                            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white"
+                        />
+                        {uploadForm.errors.file && <p className="mt-1 text-xs text-red-600">{uploadForm.errors.file}</p>}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                            <Label htmlFor="ver-label">Label</Label>
+                            <Input
+                                id="ver-label"
+                                value={uploadForm.data.label}
+                                onChange={(e) => uploadForm.setData('label', e.target.value)}
+                                placeholder="e.g. 2027 Renewal, Passport Photo"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="ver-status">Lifecycle Status</Label>
+                            <Select
+                                id="ver-status"
+                                value={uploadForm.data.status}
+                                onChange={(e) => uploadForm.setData('status', e.target.value)}
+                            >
+                                <option value="current">Current</option>
+                                <option value="expired">Expired</option>
+                                <option value="superseded">Superseded</option>
+                                <option value="archived">Archived</option>
+                            </Select>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-4 text-xs text-slate-700">
+                        <label className="flex items-center gap-2">
+                            <input
+                                type="checkbox"
+                                checked={uploadForm.data.is_companion}
+                                onChange={(e) => uploadForm.setData('is_companion', e.target.checked)}
+                                className="rounded border-slate-300"
+                            />
+                            Companion attachment (e.g., passport photo)
+                        </label>
+                        {!uploadForm.data.is_companion && uploadForm.data.status === 'current' && (
+                            <label className="flex items-center gap-2">
+                                <input
+                                    type="checkbox"
+                                    checked={uploadForm.data.supersede_previous}
+                                    onChange={(e) => uploadForm.setData('supersede_previous', e.target.checked)}
+                                    className="rounded border-slate-300"
+                                />
+                                Mark previous current version as Superseded
+                            </label>
+                        )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                            <Label htmlFor="ver-issued">Issued On</Label>
+                            <Input
+                                id="ver-issued"
+                                type="date"
+                                value={uploadForm.data.issued_on}
+                                onChange={(e) => uploadForm.setData('issued_on', e.target.value)}
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="ver-expires">Expires On</Label>
+                            <Input
+                                id="ver-expires"
+                                type="date"
+                                value={uploadForm.data.expires_on}
+                                onChange={(e) => uploadForm.setData('expires_on', e.target.value)}
+                            />
+                        </div>
+                    </div>
+
+                    {allTags.length > 0 && (
+                        <div className="space-y-1.5">
+                            <Label>Version-specific tags (optional)</Label>
+                            <div className="flex flex-wrap gap-1.5">
+                                {allTags.map((t) => {
+                                    const selected = uploadForm.data.tag_ids.includes(t.id);
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() =>
+                                                uploadForm.setData('tag_ids', toggleId(uploadForm.data.tag_ids, t.id))
+                                            }
+                                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                                selected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'
+                                            }`}
+                                        >
+                                            #{t.name}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="space-y-1">
+                        <Label htmlFor="ver-notes">Notes</Label>
+                        <Textarea
+                            id="ver-notes"
+                            value={uploadForm.data.notes}
+                            onChange={(e) => uploadForm.setData('notes', e.target.value)}
+                        />
+                    </div>
+
+                    <div className="border-t border-slate-100 pt-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowUploadInvoice((v) => !v)}
+                            className="text-xs font-medium text-blue-600 hover:underline"
+                        >
+                            {showUploadInvoice ? '− Hide invoice fields' : '+ Add invoice fields'}
+                        </button>
+                        {showUploadInvoice && (
+                            <div className="mt-3 grid grid-cols-2 gap-3">
+                                <div className="space-y-1">
+                                    <Label>Vendor</Label>
+                                    <Input
+                                        value={uploadForm.data.invoice_vendor}
+                                        onChange={(e) => uploadForm.setData('invoice_vendor', e.target.value)}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label>Amount</Label>
+                                    <Input
+                                        value={uploadForm.data.invoice_amount}
+                                        onChange={(e) => uploadForm.setData('invoice_amount', e.target.value)}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label>Due Date</Label>
+                                    <Input
+                                        type="date"
+                                        value={uploadForm.data.invoice_due_date}
+                                        onChange={(e) => uploadForm.setData('invoice_due_date', e.target.value)}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label>Status</Label>
+                                    <Select
+                                        value={uploadForm.data.invoice_status}
+                                        onChange={(e) => uploadForm.setData('invoice_status', e.target.value)}
+                                    >
+                                        <option value="">None</option>
+                                        <option value="unpaid">Unpaid</option>
+                                        <option value="paid">Paid</option>
+                                        <option value="reimbursed">Reimbursed</option>
+                                    </Select>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2">
+                        <Button type="button" variant="outline" onClick={() => setShowUpload(false)}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" variant="primary" disabled={uploadForm.processing}>
+                            {uploadForm.processing ? 'Uploading...' : 'Upload Version'}
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+
+            <Dialog open={showEdit} onClose={() => setShowEdit(false)} title="Edit Document Details" className="max-w-xl">
+                <form onSubmit={submitEdit} className="space-y-4">
+                    <div className="space-y-1">
+                        <Label htmlFor="edit-title">Title</Label>
+                        <Input
+                            id="edit-title"
+                            value={editForm.data.title}
+                            onChange={(e) => editForm.setData('title', e.target.value)}
+                            required
+                        />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                            <Label htmlFor="edit-profile">Primary Profile</Label>
+                            <Select
+                                id="edit-profile"
+                                value={String(editForm.data.primary_profile_id)}
+                                onChange={(e) => editForm.setData('primary_profile_id', Number(e.target.value))}
+                            >
+                                {allProfiles.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                        {p.name}
+                                    </option>
+                                ))}
+                            </Select>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="edit-cat">Category</Label>
+                            <Select
+                                id="edit-cat"
+                                value={editForm.data.category_id}
+                                onChange={(e) => editForm.setData('category_id', e.target.value)}
+                            >
+                                <option value="">Uncategorized</option>
+                                {allCategories.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                        {c.parent_id ? '↳ ' : ''}
+                                        {c.name}
+                                    </option>
+                                ))}
+                            </Select>
+                        </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                        <input
+                            type="checkbox"
+                            checked={editForm.data.is_pinned}
+                            onChange={(e) => editForm.setData('is_pinned', e.target.checked)}
+                            className="rounded border-slate-300"
+                        />
+                        Pin this document to the top of its profile
+                    </label>
+                    <div className="space-y-1">
+                        <Label htmlFor="edit-desc">Description</Label>
+                        <Textarea
+                            id="edit-desc"
+                            value={editForm.data.description}
+                            onChange={(e) => editForm.setData('description', e.target.value)}
+                        />
+                    </div>
+                    <div className="space-y-1.5">
+                        <Label>Secondary Profiles</Label>
+                        <div className="flex flex-wrap gap-1.5">
+                            {allProfiles
+                                .filter((p) => p.id !== editForm.data.primary_profile_id)
+                                .map((p) => {
+                                    const selected = editForm.data.secondary_profile_ids.includes(p.id);
+                                    return (
+                                        <button
+                                            key={p.id}
+                                            type="button"
+                                            onClick={() =>
+                                                editForm.setData(
+                                                    'secondary_profile_ids',
+                                                    toggleId(editForm.data.secondary_profile_ids, p.id),
+                                                )
+                                            }
+                                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                                selected ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
+                                            }`}
+                                        >
+                                            {p.name}
+                                        </button>
+                                    );
+                                })}
+                        </div>
+                    </div>
+                    <div className="space-y-1.5">
+                        <Label>Tags</Label>
+                        <div className="flex flex-wrap gap-1.5">
+                            {allTags.map((t) => {
+                                const selected = editForm.data.tag_ids.includes(t.id);
+                                return (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => editForm.setData('tag_ids', toggleId(editForm.data.tag_ids, t.id))}
+                                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                            selected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'
+                                        }`}
+                                    >
+                                        #{t.name}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                    <div className="flex justify-end gap-2 pt-2">
+                        <Button type="button" variant="outline" onClick={() => setShowEdit(false)}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" variant="primary" disabled={editForm.processing}>
+                            {editForm.processing ? 'Saving...' : 'Save Changes'}
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+        </AppLayout>
+    );
+}
+
+function StatusBadge({ status }: { status: DocumentVersion['status'] }) {
+    if (status === 'current') return <Badge variant="success">Current</Badge>;
+    if (status === 'expired') return <Badge variant="destructive">Expired</Badge>;
+    if (status === 'superseded') return <Badge variant="warning">Superseded</Badge>;
+    return <Badge variant="secondary">Archived</Badge>;
+}
+
+function MetaRow({ label, value }: { label: string; value: string }) {
+    return (
+        <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-500">{label}</span>
+            <span className="font-medium text-slate-900">{value}</span>
+        </div>
+    );
+}
+
+function VersionPreview({ version }: { version: DocumentVersion }) {
+    if (version.mime_type.startsWith('image/')) {
+        return (
+            <div className="flex min-h-64 items-center justify-center p-4">
+                <img
+                    src={`/versions/${version.id}/preview`}
+                    alt={version.label || version.original_filename}
+                    className="max-h-96 rounded object-contain"
+                />
+            </div>
+        );
+    }
+    if (version.mime_type === 'application/pdf') {
+        return (
+            <iframe
+                src={`/versions/${version.id}/preview`}
+                title={version.label || version.original_filename}
+                className="h-96 w-full border-0"
+            />
+        );
+    }
+    if (version.ocr_text) {
+        return (
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-slate-700">
+                {version.ocr_text}
+            </pre>
+        );
+    }
+    return (
+        <div className="flex h-52 flex-col items-center justify-center gap-2 text-slate-400">
+            <FileText className="h-8 w-8" />
+            <p className="text-xs">Preview unavailable for {version.mime_type}. Use Download to open.</p>
+        </div>
+    );
+}
