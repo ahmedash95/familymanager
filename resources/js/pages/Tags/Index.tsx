@@ -17,7 +17,7 @@ export default function TagsIndex({ tags }: { tags: Tag[] }) {
             <Head title="Tags" />
 
             <div className="space-y-6">
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h2 className="text-xl font-semibold tracking-tight text-slate-900">Tags</h2>
                         <p className="text-sm text-slate-500">
@@ -25,7 +25,7 @@ export default function TagsIndex({ tags }: { tags: Tag[] }) {
                             the household.
                         </p>
                     </div>
-                    <Button variant="primary" onClick={() => setShowNew(true)}>
+                    <Button variant="primary" className="w-full shrink-0 sm:w-auto" onClick={() => setShowNew(true)}>
                         <Plus className="h-4 w-4" />
                         New Tag
                     </Button>
@@ -39,10 +39,10 @@ export default function TagsIndex({ tags }: { tags: Tag[] }) {
                         </CardContent>
                     </Card>
                 ) : (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
                         {tags.map((tag) => (
                             <Link key={tag.id} href={`/tags/${tag.id}`} className="group block">
-                                <Card className="transition-colors group-hover:border-blue-300 group-hover:bg-blue-50/20">
+                                <Card className="transition-colors group-hover:border-blue-300 group-hover:bg-blue-50/20 group-active:bg-slate-50">
                                     <CardContent className="flex items-center justify-between gap-3 py-4">
                                         <div className="flex min-w-0 items-center gap-2.5">
                                             <span

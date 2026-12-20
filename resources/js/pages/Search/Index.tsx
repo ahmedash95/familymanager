@@ -46,15 +46,17 @@ export default function SearchIndex({ filters, results, profiles, categories, ta
 
             <div className="space-y-6">
                 <div>
-                    <h2 className="text-xl font-semibold tracking-tight text-slate-900">Full-Text &amp; Filtered Search</h2>
+                    <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+                        Full-Text &amp; Filtered Search
+                    </h2>
                     <p className="text-sm text-slate-500">
-                        Queries OCR text, entity titles, notes, profiles, nested categories, tags, and invoice fields via
-                        SQLite FTS5.
+                        Queries OCR text, entity titles, notes, profiles, nested categories, tags, and invoice fields
+                        via SQLite FTS5.
                     </p>
                 </div>
 
                 <Card>
-                    <CardContent className="pt-5">
+                    <CardContent className="px-4 pt-4 pb-4 sm:px-5 sm:pt-5 sm:pb-5">
                         <form onSubmit={submit} className="space-y-4">
                             <div className="flex gap-2">
                                 <div className="relative flex-1">
@@ -62,6 +64,8 @@ export default function SearchIndex({ filters, results, profiles, categories, ta
                                     <Input
                                         value={q}
                                         onChange={(e) => setQ(e.target.value)}
+                                        type="search"
+                                        enterKeyHint="search"
                                         placeholder="Search e.g. passport, Zahnarzt, Allianz, P2026..."
                                         className="pl-9"
                                     />
@@ -71,7 +75,7 @@ export default function SearchIndex({ filters, results, profiles, categories, ta
                                 </Button>
                             </div>
 
-                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                                 <div className="space-y-1">
                                     <Label htmlFor="f-profile">Profile</Label>
                                     <Select
@@ -88,7 +92,9 @@ export default function SearchIndex({ filters, results, profiles, categories, ta
                                     </Select>
                                 </div>
                                 <div className="space-y-1">
-                                    <Label htmlFor="f-category">Category (incl. subcategories)</Label>
+                                    <Label htmlFor="f-category">
+                                        Category<span className="hidden sm:inline"> (incl. subcategories)</span>
+                                    </Label>
                                     <Select
                                         id="f-category"
                                         value={categoryId}
@@ -135,12 +141,12 @@ export default function SearchIndex({ filters, results, profiles, categories, ta
                 <div className="space-y-3">
                     <p className="text-xs font-medium text-slate-500">{results.length} matching document(s)</p>
                     {results.map((entity) => (
-                        <Card key={entity.id} className="hover:border-slate-300">
-                            <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
+                        <Card key={entity.id} className="relative hover:border-slate-300 active:bg-slate-50">
+                            <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
                                 <div className="min-w-0 flex-1">
                                     <Link
                                         href={`/documents/${entity.id}`}
-                                        className="block break-words text-base font-semibold text-slate-900 hover:text-blue-600"
+                                        className="block break-words text-base font-semibold text-slate-900 after:absolute after:inset-0 after:rounded-xl hover:text-blue-600"
                                     >
                                         {entity.title}
                                     </Link>
@@ -148,7 +154,7 @@ export default function SearchIndex({ filters, results, profiles, categories, ta
                                         {entity.primary_profile && (
                                             <Link
                                                 href={`/profiles/${entity.primary_profile.id}`}
-                                                className="font-medium text-blue-600 hover:underline"
+                                                className="relative font-medium text-blue-600 hover:underline"
                                             >
                                                 {entity.primary_profile.name}
                                             </Link>
@@ -162,9 +168,9 @@ export default function SearchIndex({ filters, results, profiles, categories, ta
                                         <span>· {entity.versions?.length || 0} version(s)</span>
                                     </div>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
                                     {entity.tags?.map((t) => (
-                                        <Link key={t.id} href={`/tags/${t.id}`}>
+                                        <Link key={t.id} href={`/tags/${t.id}`} className="relative">
                                             <Badge variant="secondary">#{t.name}</Badge>
                                         </Link>
                                     ))}

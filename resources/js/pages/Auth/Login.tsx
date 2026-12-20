@@ -5,14 +5,12 @@ import { Input, Label } from '@/components/ui/input';
 
 export default function Login({ needsSetup }: { needsSetup: boolean }) {
     return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
+        <div className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
             <Head title={needsSetup ? 'Set up FamilyManager' : 'Sign in'} />
             <Card className="w-full max-w-sm">
                 <CardHeader className="border-b border-slate-100">
                     <div className="mb-1 flex items-center gap-2">
-                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold text-white">
-                            FM
-                        </span>
+                        <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg" />
                         <span className="text-sm font-semibold text-slate-900">FamilyManager</span>
                     </div>
                     <CardTitle className="text-base">
@@ -31,7 +29,14 @@ export default function Login({ needsSetup }: { needsSetup: boolean }) {
                                 {needsSetup && (
                                     <div className="space-y-1">
                                         <Label htmlFor="name">Your Name</Label>
-                                        <Input id="name" name="name" placeholder="Ahmed Ammar" required autoFocus />
+                                        <Input
+                                            id="name"
+                                            name="name"
+                                            placeholder="Ahmed Ammar"
+                                            autoComplete="name"
+                                            required
+                                            autoFocus
+                                        />
                                         {errors.name && <p className="text-xs text-red-600">{errors.name}</p>}
                                     </div>
                                 )}
@@ -42,6 +47,9 @@ export default function Login({ needsSetup }: { needsSetup: boolean }) {
                                         id="email"
                                         name="email"
                                         type="email"
+                                        autoComplete="username"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
                                         placeholder="ahmed@family.local"
                                         required
                                         autoFocus={!needsSetup}
@@ -51,12 +59,18 @@ export default function Login({ needsSetup }: { needsSetup: boolean }) {
 
                                 <div className="space-y-1">
                                     <Label htmlFor="password">Password</Label>
-                                    <Input id="password" name="password" type="password" required />
+                                    <Input
+                                        id="password"
+                                        name="password"
+                                        type="password"
+                                        autoComplete={needsSetup ? 'new-password' : 'current-password'}
+                                        required
+                                    />
                                     {errors.password && <p className="text-xs text-red-600">{errors.password}</p>}
                                 </div>
 
                                 {!needsSetup && (
-                                    <label className="flex items-center gap-2 text-xs text-slate-600">
+                                    <label className="flex items-center gap-2 py-1 text-sm text-slate-600 sm:py-0 sm:text-xs">
                                         <input
                                             type="checkbox"
                                             name="remember"
@@ -69,11 +83,7 @@ export default function Login({ needsSetup }: { needsSetup: boolean }) {
                                 )}
 
                                 <Button type="submit" variant="primary" className="w-full" disabled={processing}>
-                                    {processing
-                                        ? 'Signing in...'
-                                        : needsSetup
-                                          ? 'Create Household Account'
-                                          : 'Sign In'}
+                                    {processing ? 'Signing in...' : needsSetup ? 'Create Household Account' : 'Sign In'}
                                 </Button>
                             </>
                         )}

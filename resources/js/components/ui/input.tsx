@@ -9,7 +9,7 @@ export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElem
 }
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
-    return <input className={cn(fieldBase, 'h-9', className)} {...props} />;
+    return <input className={cn(fieldBase, 'h-10 sm:h-9', className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -17,5 +17,5 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
 }
 
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-    return <select className={cn(fieldBase, 'h-9', className)} {...props} />;
+    return <select className={cn(fieldBase, 'h-10 sm:h-9', className)} {...props} />;
 }

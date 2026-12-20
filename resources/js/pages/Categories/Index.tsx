@@ -26,15 +26,19 @@ export default function CategoriesIndex({ categories }: { categories: Category[]
             <div key={cat.id}>
                 <div
                     className="flex items-center justify-between gap-3 border-b border-slate-100 py-2.5 pr-2 hover:bg-slate-50"
-                    style={{ paddingLeft: `${depth * 24 + 12}px` }}
+                    style={{ paddingLeft: `${depth * 20 + 12}px` }}
                 >
-                    <div className="flex min-w-0 items-center gap-2">
-                        <Folder className="h-4 w-4 shrink-0 text-slate-400" />
-                        <span className="truncate text-sm font-medium text-slate-900">{cat.name}</span>
-                        <Badge variant="outline" className="text-[11px]">
-                            {cat.profile_types || 'all profiles'}
-                        </Badge>
-                        <span className="text-xs text-slate-400">{cat.entity_count || 0} docs</span>
+                    <div className="flex min-w-0 items-start gap-2 sm:items-center">
+                        <Folder className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 sm:mt-0" />
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="min-w-0 text-sm font-medium break-words text-slate-900">{cat.name}</span>
+                            <Badge variant="outline" className="text-[11px]">
+                                {cat.profile_types || 'all profiles'}
+                            </Badge>
+                            <span className="text-xs whitespace-nowrap text-slate-400">
+                                {cat.entity_count || 0} docs
+                            </span>
+                        </div>
                     </div>
                     <Button
                         variant="ghost"
@@ -45,6 +49,8 @@ export default function CategoriesIndex({ categories }: { categories: Category[]
                             }
                         }}
                         title="Delete category"
+                        aria-label={`Delete ${cat.name}`}
+                        className="shrink-0"
                     >
                         <Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-red-600" />
                     </Button>
@@ -59,7 +65,7 @@ export default function CategoriesIndex({ categories }: { categories: Category[]
             <Head title="Categories" />
 
             <div className="space-y-6">
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h2 className="text-xl font-semibold tracking-tight text-slate-900">
                             Shared Nested Categories
@@ -69,7 +75,7 @@ export default function CategoriesIndex({ categories }: { categories: Category[]
                             Property, Vehicle, Pet).
                         </p>
                     </div>
-                    <Button variant="primary" onClick={() => setShowNew(true)}>
+                    <Button variant="primary" className="w-full shrink-0 sm:w-auto" onClick={() => setShowNew(true)}>
                         <Plus className="h-4 w-4" />
                         New Category
                     </Button>
@@ -100,7 +106,12 @@ export default function CategoriesIndex({ categories }: { categories: Category[]
                         <>
                             <div className="space-y-1">
                                 <Label htmlFor="cat-name">Category Name</Label>
-                                <Input id="cat-name" name="name" placeholder="e.g. Passports, Utilities, Warranties" required />
+                                <Input
+                                    id="cat-name"
+                                    name="name"
+                                    placeholder="e.g. Passports, Utilities, Warranties"
+                                    required
+                                />
                                 {errors.name && <p className="text-xs text-red-600">{errors.name}</p>}
                             </div>
                             <div className="space-y-1">

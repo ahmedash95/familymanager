@@ -40,7 +40,7 @@ export default function DashboardIndex({
             <Head title="Household" />
 
             <div className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h2 className="text-xl font-semibold tracking-tight text-slate-900">Household Directory</h2>
                         <p className="text-sm text-slate-500">
@@ -48,13 +48,13 @@ export default function DashboardIndex({
                             invoices.
                         </p>
                     </div>
-                    <Button variant="primary" onClick={() => setShowNewProfile(true)}>
+                    <Button variant="primary" className="w-full sm:w-auto" onClick={() => setShowNewProfile(true)}>
                         <Plus className="h-4 w-4" />
                         Add Profile
                     </Button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
                     <StatTile label="Profiles" value={stats.profiles} />
                     <StatTile label="Document Entities" value={stats.entities} />
                     <StatTile label="Stored Versions" value={stats.versions} />
@@ -74,7 +74,7 @@ export default function DashboardIndex({
                             </CardContent>
                         </Card>
                     ) : (
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
                             {people.map((profile) => (
                                 <ProfileCard key={profile.id} profile={profile} />
                             ))}
@@ -91,7 +91,7 @@ export default function DashboardIndex({
                             </CardContent>
                         </Card>
                     ) : (
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
                             {assets.map((profile) => (
                                 <ProfileCard key={profile.id} profile={profile} />
                             ))}
@@ -99,7 +99,7 @@ export default function DashboardIndex({
                     )}
                 </section>
 
-                <div className="grid gap-6 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                     <Card>
                         <CardHeader className="flex-row items-center justify-between border-b border-slate-100">
                             <div className="flex items-center gap-2">
@@ -116,7 +116,7 @@ export default function DashboardIndex({
                                     <Link
                                         key={v.id}
                                         href={`/documents/${v.document_entity_id}`}
-                                        className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50"
+                                        className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-3 hover:bg-slate-50 active:bg-slate-100 sm:py-2.5"
                                     >
                                         <div className="min-w-0">
                                             <p className="truncate text-sm font-medium text-slate-900">
@@ -127,7 +127,9 @@ export default function DashboardIndex({
                                                 {v.label ? ` · ${v.label}` : ''}
                                             </p>
                                         </div>
-                                        <Badge variant="warning">Expires {v.expires_on}</Badge>
+                                        <Badge variant="warning" className="shrink-0">
+                                            Expires {v.expires_on}
+                                        </Badge>
                                     </Link>
                                 ))
                             )}
@@ -150,7 +152,7 @@ export default function DashboardIndex({
                                     <Link
                                         key={v.id}
                                         href={`/documents/${v.document_entity_id}`}
-                                        className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50"
+                                        className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-3 hover:bg-slate-50 active:bg-slate-100 sm:py-2.5"
                                     >
                                         <div className="min-w-0">
                                             <p className="truncate text-sm font-medium text-slate-900">
@@ -161,8 +163,10 @@ export default function DashboardIndex({
                                                 {v.invoice_due_date ? ` · Due ${v.invoice_due_date}` : ''}
                                             </p>
                                         </div>
-                                        <Badge variant="destructive">
-                                            {v.invoice_amount ? `${v.invoice_amount} ${v.invoice_currency || 'EUR'}` : 'Unpaid'}
+                                        <Badge variant="destructive" className="shrink-0">
+                                            {v.invoice_amount
+                                                ? `${v.invoice_amount} ${v.invoice_currency || 'EUR'}`
+                                                : 'Unpaid'}
                                         </Badge>
                                     </Link>
                                 ))
@@ -190,13 +194,13 @@ export default function DashboardIndex({
                             recentEntities.map((entity) => (
                                 <div
                                     key={entity.id}
-                                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                                    className="relative flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3"
                                 >
                                     <div className="min-w-0">
                                         <div className="flex items-center gap-2">
                                             <Link
                                                 href={`/documents/${entity.id}`}
-                                                className="truncate text-sm font-medium text-slate-900 hover:text-blue-600"
+                                                className="truncate text-sm font-medium text-slate-900 after:absolute after:inset-0 hover:text-blue-600"
                                             >
                                                 {entity.title}
                                             </Link>
@@ -210,7 +214,7 @@ export default function DashboardIndex({
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
                                         {entity.tags?.map((t) => (
-                                            <Link key={t.id} href={`/tags/${t.id}`}>
+                                            <Link key={t.id} href={`/tags/${t.id}`} className="relative">
                                                 <Badge variant="secondary" className="hover:bg-slate-200">
                                                     {t.name}
                                                 </Badge>
@@ -230,17 +234,17 @@ export default function DashboardIndex({
                 title="Add Profile"
                 description="Create a hub for a family member or household asset (House, Car, Pet)."
             >
-                <Form
-                    action="/profiles"
-                    method="post"
-                    onSuccess={() => setShowNewProfile(false)}
-                    className="space-y-4"
-                >
+                <Form action="/profiles" method="post" onSuccess={() => setShowNewProfile(false)} className="space-y-4">
                     {({ errors, processing }) => (
                         <>
                             <div className="space-y-1">
                                 <Label htmlFor="profile-name">Name</Label>
-                                <Input id="profile-name" name="name" placeholder="e.g. Ahmed, VW Golf, House" required />
+                                <Input
+                                    id="profile-name"
+                                    name="name"
+                                    placeholder="e.g. Ahmed, VW Golf, House"
+                                    required
+                                />
                                 {errors.name && <p className="text-xs text-red-600">{errors.name}</p>}
                             </div>
                             <div className="grid grid-cols-2 gap-3">
@@ -306,7 +310,9 @@ function StatTile({ label, value, highlight }: { label: string; value: number; h
         <Card>
             <CardContent className="pt-4 pb-4">
                 <p className="text-xs font-medium text-slate-500">{label}</p>
-                <p className={`mt-1 text-2xl font-semibold tabular-nums ${highlight ? 'text-red-600' : 'text-slate-900'}`}>
+                <p
+                    className={`mt-1 text-2xl font-semibold tabular-nums ${highlight ? 'text-red-600' : 'text-slate-900'}`}
+                >
                     {value}
                 </p>
             </CardContent>

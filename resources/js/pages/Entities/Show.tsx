@@ -144,7 +144,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                             ))}
                         </div>
                         <div className="flex flex-wrap items-center gap-2.5">
-                            <h2 className="min-w-0 break-words text-2xl font-semibold tracking-tight text-slate-900">
+                            <h2 className="min-w-0 break-words text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
                                 {entity.title}
                             </h2>
                             {entity.is_pinned && (
@@ -178,14 +178,16 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                         </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <Button variant="primary" onClick={() => setShowUpload(true)}>
+                    <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
+                        <Button variant="primary" className="flex-1 sm:flex-none" onClick={() => setShowUpload(true)}>
                             <Plus className="h-4 w-4" />
-                            Upload Version / Photo
+                            <span className="sm:hidden">Upload</span>
+                            <span className="hidden sm:inline">Upload Version / Photo</span>
                         </Button>
-                        <Button variant="outline" onClick={() => setShowEdit(true)}>
+                        <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => setShowEdit(true)}>
                             <Edit3 className="h-4 w-4" />
-                            Edit Details
+                            <span className="sm:hidden">Edit</span>
+                            <span className="hidden sm:inline">Edit Details</span>
                         </Button>
                         <Button
                             variant="outline"
@@ -202,7 +204,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                     </div>
                 </div>
 
-                <div className="grid items-start gap-6 lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]">
+                <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]">
                     <div className="space-y-5">
                         {activeVersion && (
                             <Card>
@@ -304,11 +306,11 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                                             {formatBytes(c.file_size)}
                                                             {c.issued_on ? ` · ${c.issued_on}` : ''}
                                                         </p>
-                                                        <div className="mt-1.5 flex items-center gap-3">
+                                                        <div className="mt-1 flex items-center gap-4 sm:mt-1.5 sm:gap-3">
                                                             <a
                                                                 href={`/versions/${c.id}/download`}
                                                                 onClick={(e) => e.stopPropagation()}
-                                                                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+                                                                className="inline-flex items-center gap-1 py-1 text-xs font-medium text-blue-600 hover:underline"
                                                             >
                                                                 <Download className="h-3 w-3" />
                                                                 Download
@@ -325,7 +327,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                                                         router.delete(`/versions/${c.id}`);
                                                                     }
                                                                 }}
-                                                                className="text-xs text-slate-400 hover:text-red-600"
+                                                                className="py-1 text-xs text-slate-400 hover:text-red-600"
                                                             >
                                                                 Remove
                                                             </button>
@@ -393,14 +395,15 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                                             href={`/versions/${v.id}/download`}
                                                             onClick={(e) => e.stopPropagation()}
                                                             title="Download"
-                                                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                                            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 sm:h-7 sm:w-7"
                                                         >
                                                             <Download className="h-3.5 w-3.5" />
                                                         </a>
                                                         <Button
                                                             variant="ghost"
                                                             size="icon"
-                                                            className="h-7 w-7"
+                                                            className="h-9 w-9 sm:h-7 sm:w-7"
+                                                            aria-label="Delete version"
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
                                                                 if (
@@ -424,10 +427,10 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                         </Card>
                     </div>
 
-                    <div className="min-w-0 lg:sticky lg:top-20">
+                    <div className="order-first min-w-0 lg:sticky lg:top-20 lg:order-none">
                         {activeVersion ? (
                             <Card className="flex flex-col overflow-hidden">
-                                <CardHeader className="flex-row items-center justify-between gap-3 border-b border-slate-100">
+                                <CardHeader className="flex-row items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5 sm:py-4">
                                     <div className="flex min-w-0 flex-1 items-center gap-2">
                                         <FileText className="h-4 w-4 shrink-0 text-blue-600" />
                                         <CardTitle className="truncate">
@@ -440,21 +443,23 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                             href={`/versions/${activeVersion.id}/preview`}
                                             target="_blank"
                                             rel="noreferrer"
-                                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                            aria-label="Open in new tab"
+                                            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:h-8"
                                         >
-                                            <ExternalLink className="h-3.5 w-3.5" />
+                                            <ExternalLink className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                             Open
                                         </a>
                                         <a
                                             href={`/versions/${activeVersion.id}/download`}
-                                            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-2.5 text-xs font-medium text-white hover:bg-slate-800"
+                                            aria-label="Download"
+                                            className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-md bg-slate-900 text-xs font-medium text-white hover:bg-slate-800 sm:h-8 sm:w-auto sm:px-2.5"
                                         >
-                                            <Download className="h-3.5 w-3.5" />
-                                            Download
+                                            <Download className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                            <span className="hidden sm:inline">Download</span>
                                         </a>
                                     </div>
                                 </CardHeader>
-                                <div className="h-[calc(100vh-13rem)] min-h-[560px] bg-slate-50">
+                                <div className="h-[62dvh] min-h-80 bg-slate-50 lg:h-[calc(100vh-13rem)] lg:min-h-[560px]">
                                     <VersionPreview version={activeVersion} />
                                 </div>
                             </Card>
@@ -462,7 +467,9 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                             <Card>
                                 <CardContent className="flex h-96 flex-col items-center justify-center gap-2 text-slate-400">
                                     <FileText className="h-9 w-9" />
-                                    <p className="text-sm">No files uploaded yet. Click &ldquo;Upload Version / Photo&rdquo;.</p>
+                                    <p className="text-sm">
+                                        No files uploaded yet. Click &ldquo;Upload Version / Photo&rdquo;.
+                                    </p>
                                 </CardContent>
                             </Card>
                         )}
@@ -488,9 +495,11 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                             type="file"
                             required
                             onChange={(e) => uploadForm.setData('file', e.target.files?.[0] || null)}
-                            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white"
+                            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white sm:file:py-1.5"
                         />
-                        {uploadForm.errors.file && <p className="mt-1 text-xs text-red-600">{uploadForm.errors.file}</p>}
+                        {uploadForm.errors.file && (
+                            <p className="mt-1 text-xs text-red-600">{uploadForm.errors.file}</p>
+                        )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
@@ -518,7 +527,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-4 text-xs text-slate-700">
+                    <div className="flex flex-col gap-3 text-sm text-slate-700 sm:flex-row sm:flex-wrap sm:gap-4 sm:text-xs">
                         <label className="flex items-center gap-2">
                             <input
                                 type="checkbox"
@@ -575,7 +584,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                             onClick={() =>
                                                 uploadForm.setData('tag_ids', toggleId(uploadForm.data.tag_ids, t.id))
                                             }
-                                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                            className={`rounded-full px-3 py-1.5 text-xs font-medium sm:px-2.5 sm:py-0.5 ${
                                                 selected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'
                                             }`}
                                         >
@@ -600,7 +609,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                         <button
                             type="button"
                             onClick={() => setShowUploadInvoice((v) => !v)}
-                            className="text-xs font-medium text-blue-600 hover:underline"
+                            className="py-1 text-sm font-medium text-blue-600 hover:underline sm:py-0 sm:text-xs"
                         >
                             {showUploadInvoice ? '− Hide invoice fields' : '+ Add invoice fields'}
                         </button>
@@ -655,7 +664,12 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                 </form>
             </Dialog>
 
-            <Dialog open={showEdit} onClose={() => setShowEdit(false)} title="Edit Document Details" className="max-w-xl">
+            <Dialog
+                open={showEdit}
+                onClose={() => setShowEdit(false)}
+                title="Edit Document Details"
+                className="max-w-xl"
+            >
                 <form onSubmit={submitEdit} className="space-y-4">
                     <div className="space-y-1">
                         <Label htmlFor="edit-title">Title</Label>
@@ -698,7 +712,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                             </Select>
                         </div>
                     </div>
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                    <label className="flex items-center gap-2 text-sm font-medium text-slate-700 sm:text-xs">
                         <input
                             type="checkbox"
                             checked={editForm.data.is_pinned}
@@ -732,7 +746,7 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                                     toggleId(editForm.data.secondary_profile_ids, p.id),
                                                 )
                                             }
-                                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                            className={`rounded-full px-3 py-1.5 text-xs font-medium sm:px-2.5 sm:py-0.5 ${
                                                 selected ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
                                             }`}
                                         >
@@ -751,8 +765,10 @@ export default function EntityShow({ entity, categoryPath, allProfiles, allCateg
                                     <button
                                         key={t.id}
                                         type="button"
-                                        onClick={() => editForm.setData('tag_ids', toggleId(editForm.data.tag_ids, t.id))}
-                                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                        onClick={() =>
+                                            editForm.setData('tag_ids', toggleId(editForm.data.tag_ids, t.id))
+                                        }
+                                        className={`rounded-full px-3 py-1.5 text-xs font-medium sm:px-2.5 sm:py-0.5 ${
                                             selected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'
                                         }`}
                                     >
@@ -797,7 +813,7 @@ function MetaRow({ label, value }: { label: string; value: string }) {
 function VersionPreview({ version }: { version: DocumentVersion }) {
     if (version.mime_type.startsWith('image/')) {
         return (
-            <div className="flex h-full w-full items-center justify-center overflow-auto p-6">
+            <div className="flex h-full w-full items-center justify-center overflow-auto p-3 sm:p-6">
                 <img
                     src={`/versions/${version.id}/preview`}
                     alt={version.label || version.original_filename}
@@ -817,7 +833,7 @@ function VersionPreview({ version }: { version: DocumentVersion }) {
     }
     if (version.ocr_text) {
         return (
-            <pre className="h-full overflow-auto whitespace-pre-wrap p-6 font-mono text-sm leading-relaxed text-slate-700">
+            <pre className="h-full overflow-auto p-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap text-slate-700 sm:p-6 sm:text-sm">
                 {version.ocr_text}
             </pre>
         );
@@ -825,7 +841,9 @@ function VersionPreview({ version }: { version: DocumentVersion }) {
     return (
         <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
             <FileText className="h-9 w-9" />
-            <p className="text-xs">Preview unavailable for {version.mime_type}. Use Download to open.</p>
+            <p className="px-6 text-center text-xs">
+                Preview unavailable for {version.mime_type}. Use Download to open.
+            </p>
         </div>
     );
 }

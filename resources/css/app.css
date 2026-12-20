@@ -13,6 +13,43 @@
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
 }
 
+@layer base {
+    html {
+        background-color: var(--color-slate-50);
+        -webkit-text-size-adjust: 100%;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    a,
+    button,
+    input,
+    select,
+    textarea,
+    label {
+        touch-action: manipulation;
+    }
+
+    /* iOS zooms into any form field whose text is smaller than 16px. */
+    @media (pointer: coarse) {
+        input,
+        select,
+        textarea {
+            font-size: max(16px, 1em) !important;
+        }
+    }
+
+    /* iOS renders empty date fields collapsed and centers their value. */
+    input[type='date'] {
+        -webkit-appearance: none;
+        appearance: none;
+        min-height: 2.25rem;
+    }
+
+    input[type='date']::-webkit-date-and-time-value {
+        text-align: left;
+    }
+}
+
 /* Writing cursor at the end of a reply that is still streaming. */
 .streaming-reply > :is(p, h3, h4, h5):last-child::after,
 .streaming-reply > :is(ul, ol):last-child > li:last-child:not(:has(> :is(p, ul, ol)))::after,

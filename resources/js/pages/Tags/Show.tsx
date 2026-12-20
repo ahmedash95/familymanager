@@ -12,16 +12,18 @@ export default function TagShow({ tag, entities }: { tag: Tag; entities: Documen
             <Head title={`#${tag.name}`} />
 
             <div className="space-y-6">
-                <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
+                <div className="flex items-start justify-between gap-3 sm:items-center sm:gap-4">
+                    <div className="flex min-w-0 items-center gap-3">
                         <span
-                            className="flex h-10 w-10 items-center justify-center rounded-xl text-white"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
                             style={{ backgroundColor: tag.color || '#475569' }}
                         >
                             <TagIcon className="h-5 w-5" />
                         </span>
-                        <div>
-                            <h2 className="text-xl font-semibold tracking-tight text-slate-900">#{tag.name}</h2>
+                        <div className="min-w-0">
+                            <h2 className="truncate text-xl font-semibold tracking-tight text-slate-900">
+                                #{tag.name}
+                            </h2>
                             <p className="text-sm text-slate-500">
                                 {entities.length} linked document(s) across all profiles and categories
                             </p>
@@ -30,6 +32,8 @@ export default function TagShow({ tag, entities }: { tag: Tag; entities: Documen
                     <Button
                         variant="outline"
                         size="sm"
+                        className="shrink-0"
+                        aria-label="Delete tag"
                         onClick={() => {
                             if (confirm(`Delete tag "#${tag.name}"?`)) {
                                 router.delete(`/tags/${tag.id}`);
@@ -37,7 +41,7 @@ export default function TagShow({ tag, entities }: { tag: Tag; entities: Documen
                         }}
                     >
                         <Trash2 className="h-3.5 w-3.5" />
-                        Delete Tag
+                        <span className="hidden sm:inline">Delete Tag</span>
                     </Button>
                 </div>
 
@@ -50,12 +54,12 @@ export default function TagShow({ tag, entities }: { tag: Tag; entities: Documen
                 ) : (
                     <div className="space-y-3">
                         {entities.map((entity) => (
-                            <Card key={entity.id} className="hover:border-slate-300">
-                                <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
+                            <Card key={entity.id} className="relative hover:border-slate-300 active:bg-slate-50">
+                                <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
                                     <div className="min-w-0 flex-1">
                                         <Link
                                             href={`/documents/${entity.id}`}
-                                            className="block break-words text-base font-semibold text-slate-900 hover:text-blue-600"
+                                            className="block break-words text-base font-semibold text-slate-900 after:absolute after:inset-0 after:rounded-xl hover:text-blue-600"
                                         >
                                             {entity.title}
                                         </Link>
@@ -63,7 +67,7 @@ export default function TagShow({ tag, entities }: { tag: Tag; entities: Documen
                                             {entity.primary_profile && (
                                                 <Link
                                                     href={`/profiles/${entity.primary_profile.id}`}
-                                                    className="font-medium text-blue-600 hover:underline"
+                                                    className="relative font-medium text-blue-600 hover:underline"
                                                 >
                                                     {entity.primary_profile.name}
                                                 </Link>
@@ -72,7 +76,7 @@ export default function TagShow({ tag, entities }: { tag: Tag; entities: Documen
                                                 <Link
                                                     key={sp.id}
                                                     href={`/profiles/${sp.id}`}
-                                                    className="hover:underline"
+                                                    className="relative hover:underline"
                                                 >
                                                     + {sp.name}
                                                 </Link>
@@ -88,7 +92,7 @@ export default function TagShow({ tag, entities }: { tag: Tag; entities: Documen
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
                                         {entity.tags?.map((t) => (
-                                            <Link key={t.id} href={`/tags/${t.id}`}>
+                                            <Link key={t.id} href={`/tags/${t.id}`} className="relative">
                                                 <Badge
                                                     variant={t.id === tag.id ? 'info' : 'secondary'}
                                                     className="hover:opacity-80"

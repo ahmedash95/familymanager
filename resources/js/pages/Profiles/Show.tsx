@@ -119,6 +119,13 @@ export default function ProfileShow({
         });
     }
 
+    function flattenCategories(parentId: number | null, depth: number): { category: Category; depth: number }[] {
+        return (childrenByParent.get(parentId) || []).flatMap((category) => [
+            { category, depth },
+            ...flattenCategories(category.id, depth + 1),
+        ]);
+    }
+
     function toggleId(list: number[], id: number): number[] {
         return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
     }
@@ -141,11 +148,11 @@ export default function ProfileShow({
             <Head title={profile.name} />
 
             <div className="space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-3.5">
                         <ProfileAvatar profile={profile} size="lg" />
-                        <div>
-                            <div className="flex items-center gap-2">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
                                 <h2 className="text-xl font-semibold tracking-tight text-slate-900">{profile.name}</h2>
                                 <Badge variant="outline" className="capitalize">
                                     {profile.type}
@@ -158,6 +165,7 @@ export default function ProfileShow({
                     <div className="flex items-center gap-2">
                         <Button
                             variant="primary"
+                            className="flex-1 sm:flex-none"
                             onClick={() => {
                                 form.setData('primary_profile_id', profile.id);
                                 form.setData('category_id', activeCategoryId ? String(activeCategoryId) : '');
@@ -182,8 +190,45 @@ export default function ProfileShow({
                     </div>
                 </div>
 
-                <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
-                    <aside className="space-y-4">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+                    <div className="grid grid-cols-2 gap-2 lg:hidden">
+                        <div className="space-y-1">
+                            <Label htmlFor="filter-category">Category</Label>
+                            <Select
+                                id="filter-category"
+                                value={activeCategoryId ?? ''}
+                                onChange={(e) =>
+                                    applyFilter(e.target.value ? Number(e.target.value) : null, activeTagSlug)
+                                }
+                            >
+                                <option value="">All documents ({totalCount})</option>
+                                {flattenCategories(null, 0).map(({ category, depth }) => (
+                                    <option key={category.id} value={category.id}>
+                                        {'\u2002'.repeat(depth * 2)}
+                                        {category.name}
+                                        {(category.entity_count ?? 0) > 0 ? ` (${category.entity_count})` : ''}
+                                    </option>
+                                ))}
+                            </Select>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="filter-tag">Tag</Label>
+                            <Select
+                                id="filter-tag"
+                                value={activeTagSlug}
+                                onChange={(e) => applyFilter(activeCategoryId, e.target.value)}
+                            >
+                                <option value="">All tags</option>
+                                {allTags.map((t) => (
+                                    <option key={t.id} value={t.slug}>
+                                        #{t.name}
+                                    </option>
+                                ))}
+                            </Select>
+                        </div>
+                    </div>
+
+                    <aside className="hidden space-y-4 lg:block">
                         <Card>
                             <CardContent className="p-3">
                                 <div className="mb-2 flex items-center justify-between px-2">
@@ -242,7 +287,7 @@ export default function ProfileShow({
 
                     <div className="space-y-3">
                         {(activeCategoryId !== null || activeTagSlug) && (
-                            <div className="flex items-center justify-between rounded-lg border border-blue-100 bg-blue-50/60 px-3.5 py-2 text-xs text-blue-800">
+                            <div className="flex items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50/60 px-3.5 py-2 text-xs text-blue-800">
                                 <span>
                                     Showing {entities.length} matching document(s)
                                     {activeTagSlug ? ` tagged #${activeTagSlug}` : ''}
@@ -250,7 +295,7 @@ export default function ProfileShow({
                                 <button
                                     type="button"
                                     onClick={() => applyFilter(null, '')}
-                                    className="font-medium underline"
+                                    className="-my-2 shrink-0 py-2 font-medium underline"
                                 >
                                     Clear filters
                                 </button>
@@ -266,7 +311,12 @@ export default function ProfileShow({
                                         Add a document entity like &ldquo;{profile.name}&rsquo;s Passport&rdquo; and
                                         attach its versions and photos.
                                     </p>
-                                    <Button variant="primary" size="sm" className="mt-4" onClick={() => setShowNewDoc(true)}>
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        className="mt-4"
+                                        onClick={() => setShowNewDoc(true)}
+                                    >
                                         <Plus className="h-3.5 w-3.5" />
                                         Add Document
                                     </Button>
@@ -279,13 +329,16 @@ export default function ProfileShow({
                                     entity.versions?.[0];
                                 const companionCount = entity.versions?.filter((v) => v.is_companion).length || 0;
                                 return (
-                                    <Card key={entity.id} className="transition-colors hover:border-slate-300">
-                                        <CardContent className="flex flex-wrap items-start justify-between gap-4 py-4">
+                                    <Card
+                                        key={entity.id}
+                                        className="relative transition-colors hover:border-slate-300 active:bg-slate-50"
+                                    >
+                                        <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4">
                                             <div className="min-w-0 flex-1 space-y-1.5">
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <Link
                                                         href={`/documents/${entity.id}`}
-                                                        className="min-w-0 break-words text-base font-semibold text-slate-900 hover:text-blue-600"
+                                                        className="min-w-0 break-words text-base font-semibold text-slate-900 after:absolute after:inset-0 after:rounded-xl hover:text-blue-600"
                                                     >
                                                         {entity.title}
                                                     </Link>
@@ -294,11 +347,12 @@ export default function ProfileShow({
                                                             <Pin className="h-3 w-3" /> Pinned
                                                         </Badge>
                                                     )}
-                                                    {entity.primary_profile_id !== profile.id && entity.primary_profile && (
-                                                        <Badge variant="outline">
-                                                            Shared from {entity.primary_profile.name}
-                                                        </Badge>
-                                                    )}
+                                                    {entity.primary_profile_id !== profile.id &&
+                                                        entity.primary_profile && (
+                                                            <Badge variant="outline">
+                                                                Shared from {entity.primary_profile.name}
+                                                            </Badge>
+                                                        )}
                                                 </div>
 
                                                 {entity.description && (
@@ -331,15 +385,17 @@ export default function ProfileShow({
                                                         <span className="inline-flex items-center gap-1 text-slate-700">
                                                             <Receipt className="h-3.5 w-3.5" />
                                                             {current.invoice_amount} {current.invoice_currency || 'EUR'}
-                                                            {current.invoice_status ? ` (${current.invoice_status})` : ''}
+                                                            {current.invoice_status
+                                                                ? ` (${current.invoice_status})`
+                                                                : ''}
                                                         </span>
                                                     )}
                                                 </div>
                                             </div>
 
-                                            <div className="flex flex-wrap items-center gap-1.5">
+                                            <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
                                                 {entity.tags?.map((t) => (
-                                                    <Link key={t.id} href={`/tags/${t.id}`}>
+                                                    <Link key={t.id} href={`/tags/${t.id}`} className="relative">
                                                         <Badge variant="secondary" className="hover:bg-slate-200">
                                                             #{t.name}
                                                         </Badge>
@@ -375,7 +431,7 @@ export default function ProfileShow({
                         {form.errors.title && <p className="text-xs text-red-600">{form.errors.title}</p>}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="space-y-1">
                             <Label htmlFor="doc-cat">Category</Label>
                             <Select
@@ -393,8 +449,8 @@ export default function ProfileShow({
                             </Select>
                         </div>
 
-                        <div className="flex items-end pb-1">
-                            <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                        <div className="flex items-end sm:pb-1">
+                            <label className="flex items-center gap-2 py-1 text-sm font-medium text-slate-700 sm:py-0 sm:text-xs">
                                 <input
                                     type="checkbox"
                                     checked={form.data.is_pinned}
@@ -425,9 +481,9 @@ export default function ProfileShow({
                             id="doc-file"
                             type="file"
                             onChange={(e) => form.setData('file', e.target.files?.[0] || null)}
-                            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-slate-800"
+                            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white hover:file:bg-slate-800 sm:file:py-1.5"
                         />
-                        <div className="mt-3 grid grid-cols-3 gap-2">
+                        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-2">
                             <div>
                                 <Label htmlFor="doc-vlabel">Version Label</Label>
                                 <Input
@@ -469,7 +525,7 @@ export default function ProfileShow({
                                             key={t.id}
                                             type="button"
                                             onClick={() => form.setData('tag_ids', toggleId(form.data.tag_ids, t.id))}
-                                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                            className={`rounded-full px-3 py-1.5 text-xs font-medium sm:px-2.5 sm:py-0.5 ${
                                                 selected
                                                     ? 'bg-blue-600 text-white'
                                                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -499,7 +555,7 @@ export default function ProfileShow({
                                                     toggleId(form.data.secondary_profile_ids, p.id),
                                                 )
                                             }
-                                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                            className={`rounded-full px-3 py-1.5 text-xs font-medium sm:px-2.5 sm:py-0.5 ${
                                                 selected
                                                     ? 'bg-slate-900 text-white'
                                                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -517,9 +573,11 @@ export default function ProfileShow({
                         <button
                             type="button"
                             onClick={() => setShowInvoiceFields((v) => !v)}
-                            className="text-xs font-medium text-blue-600 hover:underline"
+                            className="py-1 text-sm font-medium text-blue-600 hover:underline sm:py-0 sm:text-xs"
                         >
-                            {showInvoiceFields ? '− Hide invoice fields' : '+ Add invoice fields (vendor, amount, due date)'}
+                            {showInvoiceFields
+                                ? '− Hide invoice fields'
+                                : '+ Add invoice fields (vendor, amount, due date)'}
                         </button>
                         {showInvoiceFields && (
                             <div className="mt-3 grid grid-cols-2 gap-3">
